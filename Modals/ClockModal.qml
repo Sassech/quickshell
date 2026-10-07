@@ -227,12 +227,22 @@ QmModalBase {
                                                 source: {
                                                     const ic = notifItem.modelData.notifIcon ?? ""
                                                     if (!ic || ic.length === 0) return ""
-                                                    if (ic.startsWith("/") || ic.startsWith("file://")) return ic
+                                                    if (ic.startsWith("file://") || ic.startsWith("http://") || ic.startsWith("https://")) return ic
+                                                    if (ic.startsWith("/")) return "file://" + ic
+                                                    if (ic.includes("?path=")) {
+                                                        const parts = ic.split("?path=")
+                                                        let pname = parts[0].replace(/^image:\/\/icon\//, "").replace(/^image:\/\/theme\//, "")
+                                                        const basePath = parts[1]
+                                                        return "file://" + basePath + "/" + pname + ".png"
+                                                    }
                                                     var name = ic
                                                     if (name.startsWith("image://theme/")) name = name.substring("image://theme/".length)
                                                     else if (name.startsWith("image://icon/")) name = name.substring("image://icon/".length)
                                                     else if (name.startsWith("image://")) name = name.substring(name.indexOf("/", "image://".length) + 1)
-                                                    if (name.length > 4) return "image://theme/" + name
+                                                    if (name.startsWith("file://") || name.startsWith("http://") || name.startsWith("https://")) return name
+                                                    if (name.startsWith("/")) return "file://" + name
+                                                    if (name.includes("/")) return "file://" + name
+                                                    if (name.length > 0) return "image://icon/" + name
                                                     return ""
                                                 }
                                                 fillMode: Image.PreserveAspectFit
@@ -276,12 +286,27 @@ QmModalBase {
                                                 visible: text.length > 0
                                             }
 
-                                            Text {
-                                                text: notifItem.expanded ? "ver menos" : "ver más…"
-                                                color: Theme.accent
-                                                font.pixelSize: 10
+                                            // Toggle ver más / ver menos como chip-botón: altura fija,
+                                            // blanco clickeable grande, consistente con el popup.
+                                            Rectangle {
                                                 visible: histBodyText.truncated || notifItem.expanded
+                                                radius: 6
+                                                color: histToggleMouse.containsMouse ? Theme.hover : Theme.cardBg3
+                                                border.color: Theme.muted3
+                                                border.width: 1
+                                                implicitWidth: histToggleLabel.width + 16
+                                                implicitHeight: 22
+
+                                                Text {
+                                                    id: histToggleLabel
+                                                    anchors.centerIn: parent
+                                                    text: notifItem.expanded ? "ver menos" : "ver más…"
+                                                    color: Theme.text
+                                                    font.pixelSize: 10
+                                                }
+
                                                 MouseArea {
+                                                    id: histToggleMouse
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
