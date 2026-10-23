@@ -80,17 +80,16 @@ runuser -u "$CURRENT_USER" -- bash -c '
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
 
-echo "$CURRENT_USER ALL=(ALL) NOPASSWD: $SCRIPT_DIR/scripts/set-power-mode.sh" \
-    | tee /etc/sudoers.d/quickshell-power > /dev/null
-
 echo "$CURRENT_USER ALL=(ALL) NOPASSWD: $SCRIPT_DIR/scripts/fan-control.sh" \
     | tee /etc/sudoers.d/quickshell-fan > /dev/null
 
-chmod 440 /etc/sudoers.d/quickshell-power /etc/sudoers.d/quickshell-fan
+# Idempotent cleanup: retire the obsolete NOPASSWD grant for the removed helper script.
+rm -f /etc/sudoers.d/quickshell-power
 
-# Validate only the files we just wrote, not the entire sudoers config
-if visudo -c -f /etc/sudoers.d/quickshell-power &>/dev/null \
-&& visudo -c -f /etc/sudoers.d/quickshell-fan &>/dev/null; then
+chmod 440 /etc/sudoers.d/quickshell-fan
+
+# Validate only the file we just wrote, not the entire sudoers config
+if visudo -c -f /etc/sudoers.d/quickshell-fan &>/dev/null; then
     ok "Reglas sudoers instaladas."
 else
     echo "sudoers syntax error in quickshell files."
@@ -128,6 +127,28 @@ fi
 
 # Para probar sin re-ejecutar install.sh:
 # info "pkexec chmod a+w /sys/class/backlight/\$(ls /sys/class/backlight/ | head -1)/brightness"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1.6 RAPL energy counter — allow direct read of CPU power without root
+# ─────────────────────────────────────────────────────────────────────────────
+echo ""
+echo "▶ Configuring RAPL energy permissions (powercap)..."
+
+# udev rule — applied on every boot for any powercap package (backlight pattern)
+UDEV_RAPL_RULES_FILE="/etc/udev/rules.d/90-quickshell-rapl.rules"
+cat > "$UDEV_RAPL_RULES_FILE" <<'EOF'
+# QuickShell — allow direct read of the RAPL energy counter without root
+ACTION=="add|change", SUBSYSTEM=="powercap", RUN+="/bin/chmod a+r /sys/class/powercap/%k/energy_uj"
+EOF
+ok "udev rule created: $UDEV_RAPL_RULES_FILE"
+
+# Reload udev and apply to already-present devices (no reboot)
+udevadm control --reload-rules 2>/dev/null || true
+for f in /sys/class/powercap/*/energy_uj; do
+    [ -f "$f" ] || continue
+    chmod a+r "$f" 2>/dev/null || true
+    ok "Permissions applied: $f"
+done
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. mpDris2 — bridge MPD → MPRIS2
