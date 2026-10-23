@@ -28,7 +28,10 @@ OverlayWindow {
         return (Math.round(w * 10) / 10) + " W"
     }
 
-    readonly property string cpuWattsText: SysData.cpuPowerW < 0 ? "—" : "~" + Math.round(SysData.cpuPowerW) + " W · est"
+    // Real RAPL reading → "N W"; no real source → "—". Never an estimate.
+    readonly property string cpuWattsText: SysData.raplPowerW >= 0
+        ? Math.round(SysData.raplPowerW) + " W"
+        : "—"
     readonly property string batTimeText: {
         if (!SysData.batAvailable || SysData.batFull) return ""
         const t = SysData.batCharging ? SysData.batTimeFull : SysData.batTimeEmpty
@@ -131,7 +134,7 @@ OverlayWindow {
             spacing: 2
             Repeater {
                 model: [
-                    { label: "System", value: root.fmtWatts(SysData.sysPowerW) },
+                    { label: "Platform", value: root.fmtWatts(SysData.platformPowerW) },
                     { label: "GPU",    value: root.fmtWatts(SysData.gpuPowerW) },
                     { label: "CPU",    value: root.cpuWattsText }
                 ]
@@ -155,16 +158,6 @@ OverlayWindow {
                     }
                 }
             }
-        }
-
-        // Full-charge stale-guard caption: explica el "—" en System.
-        Text {
-            width: parent.width
-            visible: SysData.batAvailable && SysData.batFull
-            wrapMode: Text.WordWrap
-            text: "Full charge — power sensor idle."
-            font.pixelSize: 10
-            color: Theme.muted2
         }
     }
 }

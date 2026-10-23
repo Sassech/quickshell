@@ -113,11 +113,11 @@ QtObject {
     property string _hwmonCpu:      ""   // coretemp or k10temp path
     property string _hwmonNvme:     ""   // nvme hwmon path
     property string _gpuCardPath:   ""   // /sys/class/drm/cardX/ path
+    property string _gpuPowerPath:  ""   // hwmon power1_average/power1_input path (µW)
     property string _rootDevice:    ""   // e.g. "nvme0n1"
     property string _netIface:      ""   // default network interface
     property list<string> _coreTempPaths: []   // list of temp*_input paths for per-core temps
     property var    _cpuFreqPaths:  []   // list of scaling_cur_freq paths (one per core)
-    property bool   pollersReady:   false
 
     // CC visible gate: fan/GPU solo si CC abierto.
     property bool anyCcVisible: false
@@ -129,12 +129,40 @@ QtObject {
     property bool anySysStatsVisible: false
 
     // Energy — instant power (watts; -1 = unknown → UI "—").
-    property real sysPowerW: -1
-    property bool sysPowerValid: false
     property real gpuPowerW: -1
-    property real cpuPowerW: cpuAvailable ? Math.round(cpuPercent * cpuTdpW) / 100 : -1
-    property real cpuTdpW: 65
-    property bool raplAvailable: false
+
+    // RAPL real CPU power (delta of the package energy counter). raplPowerW = -1 → no real cut.
+    property string _raplEnergyPath: ""   // resolved by shell.qml discovery (package-*, not index)
+    property real   _raplMaxUj: 0         // max_energy_range_uj (wraparound range, µJ)
+    property bool   raplReadable: false   // energy_uj readable (false without the udev rule)
+    property real   raplPowerW: -1        // measured package power (watts)
+    property real   _prevRaplUj: -1       // previous energy sample (µJ); -1 = none yet
+    property real   _prevRaplMs: 0        // timestamp of the previous sample (ms)
+
+    // RAPL psys (full platform) power — same delta mechanics as the package counter.
+    property string _psysEnergyPath: ""   // resolved by shell.qml discovery (name == psys)
+    property real   _psysMaxUj: 0         // max_energy_range_uj (wraparound range, µJ)
+    property bool   psysReadable: false   // energy_uj readable (false without the udev rule)
+    property real   psysPowerW: -1        // measured platform power (watts)
+    property real   _prevPsysUj: -1       // previous energy sample (µJ); -1 = none yet
+    property real   _prevPsysMs: 0        // timestamp of the previous sample (ms)
+
+    // Platform power precedence: the real psys reading always wins; otherwise fall
+    // back to the battery only while discharging (never charge power as system draw).
+    // -1 means "no honest source" → the UI shows "—".
+    property real platformPowerW: {
+        if (data.psysReadable && data.psysPowerW >= 0)
+            return data.psysPowerW
+        if (!data.batCharging && !data.batFull) {
+            if (data.batChangeRate >= 0.5)
+                return data.batChangeRate
+            if (data._batVoltageV > 0 && data._batCurrentA >= 0) {
+                const w = data._batVoltageV * data._batCurrentA
+                if (w >= 0.5) return w
+            }
+        }
+        return -1
+    }
 
     // Extended CPU detail
     property string cpuModel:       ""
@@ -204,6 +232,36 @@ QtObject {
         const lines = text.trim().split('\n')
         data.cpuModel  = (lines[0] || "").trim()
         data.cpuNcores = parseInt(lines[1]) || 0
+    }
+
+    // RAPL discovery text — exactly 3 lines: energy_uj, max_energy_range_uj,
+    // constraint_0_max_power_uw. An empty line means the file was missing/unreadable
+    // (energy_uj is mode 400 without the udev rule, so readability is decided here).
+    function parseRaplDiscovery(text) {
+        const lines = (text ?? "").split('\n')
+        const energyRaw = (lines[0] ?? "").trim()
+        const maxRaw    = (lines[1] ?? "").trim()
+
+        const energy = parseFloat(energyRaw)
+        data.raplReadable = energyRaw.length > 0 && !isNaN(energy) && energy > 0
+
+        const maxUj = parseFloat(maxRaw)
+        if (!isNaN(maxUj) && maxUj > 0) data._raplMaxUj = maxUj
+    }
+
+    // psys discovery text — exactly 2 lines: energy_uj, max_energy_range_uj.
+    // An empty line means the file was missing/unreadable (energy_uj is mode 400
+    // without the udev rule, so readability is decided here).
+    function parsePsysDiscovery(text) {
+        const lines = (text ?? "").split('\n')
+        const energyRaw = (lines[0] ?? "").trim()
+        const maxRaw    = (lines[1] ?? "").trim()
+
+        const energy = parseFloat(energyRaw)
+        data.psysReadable = energyRaw.length > 0 && !isNaN(energy) && energy > 0
+
+        const maxUj = parseFloat(maxRaw)
+        if (!isNaN(maxUj) && maxUj > 0) data._psysMaxUj = maxUj
     }
 
     // Helpers delta CPU
@@ -322,21 +380,21 @@ QtObject {
         onLoaded: data.diskNvmeTemp = Math.round((parseInt(text().trim()) || 0) / 1000)
     }
 
-    onPollersReadyChanged: {
-        if (pollersReady) {
-            cpuMaxFreqFile.reload()
-            cpuGovFile.reload()
-            cpuEppFile.reload()
-            nvmeModelFile.reload()
-            nvmeFwFile.reload()
-        }
+    // Arranque: one-shots de paths estáticos + discovery de freq (sin gate global;
+    // cada poller arranca por dato propio).
+    Component.onCompleted: {
+        cpuMaxFreqFile.reload()
+        cpuGovFile.reload()
+        cpuEppFile.reload()
+        nvmeModelFile.reload()
+        nvmeFwFile.reload()
+        if (!cpuFreqDiscoveryProc.running) cpuFreqDiscoveryProc.running = true
     }
 
     // Disk I/O: FileView /proc/diskstats monotonic, delta/2s → MB/s; mantiene last values (v0.3.0 skip si sin cambios).
     property FileView _diskStatsFile: FileView {
         id: diskStatsFile
         path: "/proc/diskstats"
-        preload: false
         onLoaded: {
             if (!data._rootDevice) return
             const s = data.parseDiskstats(text(), data._rootDevice)
@@ -357,94 +415,178 @@ QtObject {
         interval: 2000
         repeat: true
         triggeredOnStart: true
-        running: data.pollersReady && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        running: true && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
         onTriggered: diskStatsFile.reload()
     }
 
-    // Energy: sysPowerW = changeRate primario → BAT V×I fallback → -1.
-    // Stale guard: Full o rate < 0.5W nunca muestra 0W (muestra "—").
-    function _updateSysPower() {
-        if (data.batFull) {
-            data.sysPowerW = -1
-            data.sysPowerValid = false
+    // Energy: platformPowerW (declarative binding above) replaces the old imperative
+    // battery-rate path — it recomputes reactively, so no manual update calls are needed.
+
+    // RAPL package power = delta of energy_uj over time, with counter wraparound.
+    // Gated on raplReadable/_raplEnergyPath; an unreadable counter (no udev rule) → raplPowerW = -1.
+    function _updateRaplPower() {
+        if (!data.raplReadable || data._raplEnergyPath.length === 0) {
+            data.raplPowerW = -1
+            data._prevRaplUj = -1
+            data._prevRaplMs = 0
             return
         }
-        if (data.batChangeRate >= 0.5) {
-            data.sysPowerW = Math.round(data.batChangeRate * 10) / 10
-            data.sysPowerValid = true
+        const cur = parseFloat(raplEnergyFile.text())
+        if (!isFinite(cur) || cur < 0) return   // no fresh sample yet
+        const nowMs = Date.now()
+
+        if (data._prevRaplUj < 0) {             // first sample — seed only, no value yet
+            data._prevRaplUj = cur
+            data._prevRaplMs = nowMs
             return
         }
-        if (data._batVoltageV > 0 && data._batCurrentA >= 0) {
-            const w = data._batVoltageV * data._batCurrentA
-            if (w >= 0.5) {
-                data.sysPowerW = Math.round(w * 10) / 10
-                data.sysPowerValid = true
-                return
-            }
+        const dt = (nowMs - data._prevRaplMs) / 1000
+        if (dt < 0.2 || dt > 60) {              // too fast / stale window — re-seed
+            data._prevRaplUj = cur
+            data._prevRaplMs = nowMs
+            return
         }
-        data.sysPowerW = -1
-        data.sysPowerValid = false
+        let de = cur - data._prevRaplUj
+        if (de < 0) de += data._raplMaxUj       // counter wraparound
+        const w = (de / 1e6) / dt
+        data.raplPowerW = (w < 0.1 || w > 500) ? -1 : w
+        data._prevRaplUj = cur
+        data._prevRaplMs = nowMs
     }
 
-    onBatChangeRateChanged: data._updateSysPower()
-    onBatFullChanged: data._updateSysPower()
+    // RAPL psys (full platform) power — identical mechanics to _updateRaplPower above.
+    function _updatePsysPower() {
+        if (!data.psysReadable || data._psysEnergyPath.length === 0) {
+            data.psysPowerW = -1
+            data._prevPsysUj = -1
+            data._prevPsysMs = 0
+            return
+        }
+        const cur = parseFloat(psysEnergyFile.text())
+        if (!isFinite(cur) || cur < 0) return   // no fresh sample yet
+        const nowMs = Date.now()
+
+        if (data._prevPsysUj < 0) {             // first sample — seed only, no value yet
+            data._prevPsysUj = cur
+            data._prevPsysMs = nowMs
+            return
+        }
+        const dt = (nowMs - data._prevPsysMs) / 1000
+        if (dt < 0.2 || dt > 60) {              // too fast / stale window — re-seed
+            data._prevPsysUj = cur
+            data._prevPsysMs = nowMs
+            return
+        }
+        let de = cur - data._prevPsysUj
+        if (de < 0) de += data._psysMaxUj       // counter wraparound
+        const w = (de / 1e6) / dt
+        data.psysPowerW = (w < 0.1 || w > 500) ? -1 : w
+        data._prevPsysUj = cur
+        data._prevPsysMs = nowMs
+    }
 
     // BAT0 V×I vía FileView (paths estáticos, sin shell).
     property FileView _batVoltageFile: FileView {
         id: batVoltageFile
         path: "/sys/class/power_supply/BAT0/voltage_now"
-        preload: false
         onLoaded: {
             const v = parseInt(text().trim()) || 0
             data._batVoltageV = v > 0 ? v / 1000000 : -1
-            data._updateSysPower()
         }
-        onLoadFailed: {
-            data._batVoltageV = -1
-            data._updateSysPower()
-        }
+        onLoadFailed: data._batVoltageV = -1
     }
 
     property FileView _batCurrentFile: FileView {
         id: batCurrentFile
         path: "/sys/class/power_supply/BAT0/current_now"
-        preload: false
         onLoaded: {
             const a = parseInt(text().trim())
             data._batCurrentA = (a !== undefined && a !== null && !isNaN(a) && a >= 0) ? a / 1000000 : -1
-            data._updateSysPower()
         }
-        onLoadFailed: {
-            data._batCurrentA = -1
-            data._updateSysPower()
-        }
+        onLoadFailed: data._batCurrentA = -1
     }
 
-    // RAPL oportunista (root-only en la práctica): solo flag de disponibilidad.
+    // RAPL readers — bound to the path resolved by shell.qml discovery. Empty path = no source.
+    // onLoaded consumes each fresh sample immediately (no waiting for the next timer tick).
+    // Keep preload at its default (true): FileView::updatePath() only starts the read that
+    // emits loaded() when preload is true. With preload:false reload() just marks the view
+    // dirty, so onLoaded never fires and every sample-driven handler below goes dead.
     property FileView _raplEnergyFile: FileView {
         id: raplEnergyFile
-        path: "/sys/class/powercap/intel-rapl:0/energy_uj"
-        preload: false
-        onLoaded: data.raplAvailable = true
-        onLoadFailed: data.raplAvailable = false
+        path: data._raplEnergyPath
+        onLoaded: data._updateRaplPower()
     }
 
-    // Power sampling 4s, solo con overlay Energy visible.
+    property FileView _raplMaxFile: FileView {
+        id: raplMaxFile
+        path: data._raplEnergyPath ? data._raplEnergyPath.replace(/energy_uj$/, "max_energy_range_uj") : ""
+        onLoaded: {
+            const m = parseFloat(text().trim())
+            if (isFinite(m) && m > 0) data._raplMaxUj = m
+        }
+    }
+
+    // psys (full platform) readers — bound to the path resolved by shell.qml discovery.
+    property FileView _psysEnergyFile: FileView {
+        id: psysEnergyFile
+        path: data._psysEnergyPath
+        onLoaded: data._updatePsysPower()
+    }
+
+    property FileView _psysMaxFile: FileView {
+        id: psysMaxFile
+        path: data._psysEnergyPath ? data._psysEnergyPath.replace(/energy_uj$/, "max_energy_range_uj") : ""
+        onLoaded: {
+            const m = parseFloat(text().trim())
+            if (isFinite(m) && m > 0) data._psysMaxUj = m
+        }
+    }
+
+    // Immediate sample of every energy source (reload; onLoaded consumes the fresh value).
+    function _samplePower() {
+        batVoltageFile.reload()
+        batCurrentFile.reload()
+        if (data._raplEnergyPath) {
+            raplEnergyFile.reload()
+            raplMaxFile.reload()
+        }
+        if (data._psysEnergyPath) {
+            psysEnergyFile.reload()
+            psysMaxFile.reload()
+        }
+        if (data._gpuPowerPath) gpuPowerFile.reload()
+    }
+
+    // Latency (PP-7): seed each energy baseline once after discovery, and burst on
+    // overlay open — immediate sample + one 800 ms follow-up — so the first real delta
+    // lands well under a second. The 4 s _powerTimer keeps the steady cadence afterwards.
+    onRaplReadableChanged: if (data.raplReadable && data._raplEnergyPath) raplEnergyFile.reload()
+    onPsysReadableChanged: if (data.psysReadable && data._psysEnergyPath) psysEnergyFile.reload()
+    onAnyEnergyVisibleChanged: {
+        if (!data.anyEnergyVisible) return
+        data._samplePower()
+        powerBurstTimer.restart()
+    }
+
+    property Timer _powerBurstTimer: Timer {
+        id: powerBurstTimer
+        interval: 800
+        repeat: false
+        onTriggered: data._samplePower()
+    }
+
+    // Power sampling 4s, solo con overlay Energy visible. Reload only: the FileView
+    // onLoaded handlers drive _updateRaplPower()/_updatePsysPower() with fresh data.
     property Timer _powerTimer: Timer {
         id: powerTimer
         interval: 4000
         repeat: true
-        running: data.pollersReady && data.anyEnergyVisible
+        running: data.anyEnergyVisible
         triggeredOnStart: true
-        onTriggered: {
-            batVoltageFile.reload()
-            batCurrentFile.reload()
-            raplEnergyFile.reload()
-            data._updateSysPower()
-        }
+        onTriggered: data._samplePower()
     }
 
-    // Pollers (gatean en pollersReady).
+    // Pollers (cada uno arranca por dato propio; visibilidad según overlay).
 
     // RAM poller /proc/meminfo 4s
     function parseMeminfo(text) {
@@ -490,7 +632,7 @@ QtObject {
     property FileView _memInfoFile: FileView {
         id: memInfoFile
         path: "/proc/meminfo"
-        // Carga inmediata /proc/meminfo (no esperar pollersReady; widget RAM desde arranque).
+        // Carga inmediata /proc/meminfo (widget RAM desde arranque, sin gates).
         Component.onCompleted: this.reload()
         onLoaded: data.parseMeminfo(text())
     }
@@ -499,7 +641,7 @@ QtObject {
         id: ramTimer
         interval: 4000
         repeat: true
-        running: data.pollersReady
+        running: true
         triggeredOnStart: true
         onTriggered: memInfoFile.reload()
     }
@@ -555,14 +697,7 @@ QtObject {
         }
     }
 
-    // Dispara discovery de freq paths al activar pollersReady.
-    property Connections _cpuFreqDiscoveryTrigger: Connections {
-        target: data
-        function onPollersReadyChanged() {
-            if (data.pollersReady && !cpuFreqDiscoveryProc.running)
-                cpuFreqDiscoveryProc.running = true
-        }
-    }
+    // Discovery de freq paths corre a arranque (ver Component.onCompleted).
 
     // Acumulador freq: reset por ciclo antes de reload.
     property var _cpuFreqRawValues: []
@@ -603,7 +738,7 @@ QtObject {
         id: cpuTimer
         interval: 4000
         repeat: true
-        running: data.pollersReady
+        running: true
         triggeredOnStart: true
         onTriggered: {
             cpuStatFile.reload()
@@ -641,7 +776,7 @@ QtObject {
         id: fanTimer
         interval: 5000
         repeat: true
-        running: data.pollersReady && (data.anyCcVisible || data.anySysStatsVisible)
+        running: true && (data.anyCcVisible || data.anySysStatsVisible)
         triggeredOnStart: true
         onTriggered: {
             if (data._hwmonSmm) {
@@ -749,7 +884,7 @@ QtObject {
         id: netTimer
         interval: 3000
         repeat: true
-        running: data.pollersReady
+        running: true
         triggeredOnStart: false // first poll only seeds _prevRxBytes, no delta yet
         onTriggered: netDevFile.reload()
     }
@@ -781,13 +916,14 @@ QtObject {
         data.gpuName        = name
         data.gpuVramUsedMb  = vramUsed
         data.gpuVramTotalMb = vramTotal
-        data.gpuPowerW      = isNaN(wattsRaw) ? -1 : Math.round(wattsRaw * 10) / 10
+        // hwmon sensor (if any) is authoritative — never clobber it with nvidia-smi.
+        if (!data._gpuPowerPath) data.gpuPowerW = isNaN(wattsRaw) ? -1 : Math.round(wattsRaw * 10) / 10
         data.gpuFreqMhz     = isNaN(freqRaw) ? -1 : freqRaw
         data.gpuAvailable   = pct >= 0
     }
 
     function fetchGpuSysfs() {
-        data.gpuPowerW = -1   // sysfs no expone watts
+        if (!data._gpuPowerPath) data.gpuPowerW = -1   // sysfs no expone watts
         data.gpuFreqMhz = -1  // sysfs no expone freq (overlay muestra "—")
         if (!data._gpuCardPath) {
             data.gpuPercent = -1
@@ -824,14 +960,14 @@ QtObject {
         data.gpuName        = name
         data.gpuVramUsedMb  = vramUsed
         data.gpuVramTotalMb = vramTotal
-        data.gpuPowerW      = -1   // sysfs no expone watts
+        if (!data._gpuPowerPath) data.gpuPowerW = -1   // sysfs no expone watts
         data.gpuFreqMhz     = -1   // sysfs no expone freq
         data.gpuAvailable   = pct >= 0
     }
 
     property Process _nvidiaSmiProc: Process {
         id: nvidiaSmiProc
-        running: data.pollersReady && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        running: true && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
         command: ["nvidia-smi", "--loop=4",
                   "--query-gpu=utilization.gpu,temperature.gpu,name,memory.used,memory.total,power.draw,clocks.current.graphics",
                   "--format=csv,noheader,nounits"]
@@ -864,6 +1000,16 @@ QtObject {
         }
         stdout: StdioCollector {
             onStreamFinished: data.parseGpuSysfs(text)
+        }
+    }
+
+    // GPU power sensor (hwmon, µW → W). When present it is authoritative over nvidia-smi.
+    property FileView _gpuPowerFile: FileView {
+        id: gpuPowerFile
+        path: data._gpuPowerPath
+        onLoaded: {
+            const uw = parseFloat(text().trim())
+            data.gpuPowerW = (isFinite(uw) && uw >= 0) ? uw / 1e6 : -1
         }
     }
 
@@ -914,7 +1060,7 @@ QtObject {
         id: diskTimer
         interval: 30000
         repeat: true
-        running: data.pollersReady
+        running: true
         triggeredOnStart: true
         onTriggered: {
             if (!dfProc.running) dfProc.running = true

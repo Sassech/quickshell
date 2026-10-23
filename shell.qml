@@ -3,9 +3,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.Notifications
+import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import "Components"
 import "Modals"
@@ -14,7 +16,9 @@ import "Modals/overlays"
 ShellRoot {
     id: root
 
-    // Discovery chain (hwmon→temps→root→cpu→gpu→pollersReady)
+    // Discovery independiente: stages sin dependencia corren en paralelo desde arranque.
+    // Solo stage 2 depende de stage 1 (necesita SysData._hwmonCpu). Sin gate global:
+    // cada poller de SysData arranca por dato propio (ver odd/tasks/discovery-independiente.md).
 
     // Stage 1 — hwmon names → SysData._hwmonSmm/_hwmonAwcc/_hwmonCpu/_hwmonNvme
     Process {
@@ -26,10 +30,8 @@ ShellRoot {
         }
         // qmllint disable signal-handler-parameters
         onExited: {
-            if (SysData._hwmonCpu.length > 0) {
+            if (SysData._hwmonCpu.length > 0 && !coreTempDiscovery.running) {
                 coreTempDiscovery.running = true
-            } else {
-                rootDeviceDiscovery.running = true
             }
         }
         // qmllint enable signal-handler-parameters
@@ -43,61 +45,105 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: SysData.parseCoreTempDiscovery(text)
         }
-        // qmllint disable signal-handler-parameters
-        onExited: rootDeviceDiscovery.running = true
-        // qmllint enable signal-handler-parameters
     }
 
     // Stage 3 — root block device → SysData._rootDevice NOTE: sed en 2 pasos (no 1): evita double-strip
     // nvme0n1p6→nvme0n; pN y dígito sueltos son excluyentes (NVMe nvme0n1pX, SATA sdaX/vdaX, MMC mmcblkXpY).
     Process {
         id: rootDeviceDiscovery
-        running: false
+        running: true
         command: ["sh", "-c", "df --output=source / | tail -1 | sed -E 's|^/dev/||' | sed -E 's/p[0-9]+$//; t; s/[0-9]+$//'"]
         stdout: StdioCollector {
             onStreamFinished: SysData._rootDevice = text.trim()
         }
-        // qmllint disable signal-handler-parameters
-        onExited: cpuInfoDiscovery.running = true
-        // qmllint enable signal-handler-parameters
     }
 
     // Stage 4 — CPU model + core count → SysData.cpuModel/cpuNcores
     Process {
         id: cpuInfoDiscovery
-        running: false
+        running: true
         command: ["sh", "-c", "awk -F': ' '/^model name/{gsub(/\\(R\\)|\\(TM\\)|11th Gen /,\"\"); gsub(/ @ [0-9.]+GHz/,\"\"); gsub(/  +/,\" \"); print; exit}' /proc/cpuinfo; grep -c '^processor' /proc/cpuinfo"]
         stdout: StdioCollector {
             onStreamFinished: SysData.parseCpuInfo(text)
         }
-        // qmllint disable signal-handler-parameters
-        onExited: gpuCardDiscovery.running = true
-        // qmllint enable signal-handler-parameters
     }
 
-    // Stage 5 — GPU card path → SysData._gpuCardPath; flips pollersReady when done
+    // Stage 5 — GPU card path → SysData._gpuCardPath
     Process {
         id: gpuCardDiscovery
-        running: false
+        running: true
         command: ["sh", "-c", "for d in /sys/class/drm/card*/; do case \"$d\" in *-*) continue;; esac; [ -r \"${d}device/vendor\" ] && echo \"$d\" && break; done"]
         stdout: StdioCollector {
             onStreamFinished: SysData._gpuCardPath = text.trim()
         }
-        // qmllint disable signal-handler-parameters
-        onExited: SysData.pollersReady = true
-        // qmllint enable signal-handler-parameters
     }
 
-    // Watchdog: si discovery no completa, fuerza pollersReady a los 8s.
-    Timer {
-        interval: 8000
-        running: !SysData.pollersReady
-        repeat: false
-        onTriggered: {
-            if (!SysData.pollersReady) {
-                console.warn("[shell] Discovery watchdog: forcing pollersReady=true")
-                SysData.pollersReady = true
+    // Stage 5b — GPU hwmon power sensor → SysData._gpuPowerPath (prefer power1_average).
+    // Empty on machines whose driver exposes no hwmon power sensor → gpuPowerW stays -1.
+    Process {
+        id: gpuPowerDiscovery
+        running: true
+        command: ["sh", "-c", "for h in /sys/class/drm/card*/device/hwmon/hwmon*/; do if [ -r \"${h}power1_average\" ]; then printf '%s' \"${h}power1_average\"; break; fi; if [ -r \"${h}power1_input\" ]; then printf '%s' \"${h}power1_input\"; break; fi; done"]
+        stdout: StdioCollector {
+            onStreamFinished: SysData._gpuPowerPath = text.trim()
+        }
+    }
+
+    // Stage 6 — RAPL: resolve the CPU package energy counter by NAME (package-*, not index),
+    // skipping mmio variants (intel-rapl-mmio:0 also reports package-0) → SysData._raplEnergyPath.
+    Process {
+        id: raplPathDiscovery
+        running: true
+        command: ["sh", "-c", "for d in /sys/class/powercap/*/; do [ -r \"${d}name\" ] || continue; case \"$d\" in *mmio*) continue;; esac; n=$(cat \"${d}name\" 2>/dev/null); case \"$n\" in package*) printf '%s' \"${d}energy_uj\"; break;; esac; done"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                SysData._raplEnergyPath = text.trim()
+                // Defer: the values process binds its command to _raplEnergyPath; start it
+                // after the binding settles (Qt.callLater idiom, see CavaVisualizer.qml).
+                if (SysData._raplEnergyPath.length > 0 && !raplValuesDiscovery.running)
+                    Qt.callLater(function() { raplValuesDiscovery.running = true })
             }
+        }
+    }
+
+    // Stage 6b — RAPL values from the resolved path → SysData.parseRaplDiscovery(text).
+    // Emits exactly 3 lines: energy_uj, max_energy_range_uj, constraint_0_max_power_uw;
+    // an empty line for any missing/unreadable file (energy_uj is mode 400 without the udev rule).
+    Process {
+        id: raplValuesDiscovery
+        running: false
+        command: ["sh", "-c", "P=\"" + SysData._raplEnergyPath + "\"; printf '%s\\n' \"$(cat $P 2>/dev/null)\"; printf '%s\\n' \"$(cat ${P%/*}/max_energy_range_uj 2>/dev/null)\"; printf '%s\\n' \"$(cat ${P%/*}/constraint_0_max_power_uw 2>/dev/null)\""]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.parseRaplDiscovery(text)
+        }
+    }
+
+    // Stage 6c — RAPL psys (full platform) energy counter by NAME (psys),
+    // skipping mmio variants → SysData._psysEnergyPath.
+    Process {
+        id: psysPathDiscovery
+        running: true
+        command: ["sh", "-c", "for d in /sys/class/powercap/*/; do [ -r \"${d}name\" ] || continue; case \"$d\" in *mmio*) continue;; esac; n=$(cat \"${d}name\" 2>/dev/null); case \"$n\" in psys) printf '%s' \"${d}energy_uj\"; break;; esac; done"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                SysData._psysEnergyPath = text.trim()
+                // Defer: the values process binds its command to _psysEnergyPath; start it
+                // after the binding settles (Qt.callLater idiom).
+                if (SysData._psysEnergyPath.length > 0 && !psysValuesDiscovery.running)
+                    Qt.callLater(function() { psysValuesDiscovery.running = true })
+            }
+        }
+    }
+
+    // Stage 6d — psys values from the resolved path → SysData.parsePsysDiscovery(text).
+    // Emits exactly 2 lines: energy_uj, max_energy_range_uj; an empty line for any
+    // missing/unreadable file (energy_uj is mode 400 without the udev rule).
+    Process {
+        id: psysValuesDiscovery
+        running: false
+        command: ["sh", "-c", "P=\"" + SysData._psysEnergyPath + "\"; printf '%s\\n' \"$(cat $P 2>/dev/null)\"; printf '%s\\n' \"$(cat ${P%/*}/max_energy_range_uj 2>/dev/null)\""]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.parsePsysDiscovery(text)
         }
     }
 
@@ -186,10 +232,20 @@ ShellRoot {
     }
 
     function _getFocusedScreen() {
+        // Nativo: monitor con foco vía Hyprland (reactivo, sin hyprctl).
+        try {
+            const fm = Hyprland.focusedMonitor
+            if (fm) {
+                for (var i = 0; i < Quickshell.screens.length; i++) {
+                    if (Quickshell.screens[i].name === fm.name)
+                        return Quickshell.screens[i]
+                }
+            }
+        } catch (e) {}
         // Fallback: screens sin orden → primero disponible.
-        for (var i = 0; i < Quickshell.screens.length; i++) {
-            if (Quickshell.screens[i] !== undefined)
-                return Quickshell.screens[i]
+        for (var j = 0; j < Quickshell.screens.length; j++) {
+            if (Quickshell.screens[j] !== undefined)
+                return Quickshell.screens[j]
         }
         return Quickshell.screens[0]
     }
@@ -357,7 +413,7 @@ ShellRoot {
         notifConfigFile.reload()
     }
 
-    signal broadcastNotify(string title, string body, string icon, bool active, bool isMedia, var actions)
+    signal broadcastNotify(string title, string body, string icon, bool active, bool isMedia, var actions, var screen)
     signal broadcastCloseAll(var screen)
     signal broadcastWeather(var screen)
     signal broadcastClipboard(var screen)
@@ -370,8 +426,8 @@ ShellRoot {
     signal broadcastWifi(var screen)
     signal broadcastBluetooth(var screen)
     signal broadcastAudio(var screen)
-    signal broadcastBrightness(int pct)
-    signal broadcastVolume()
+    signal broadcastBrightness(int pct, var screen)
+    signal broadcastVolume(var screen)
     signal broadcastClock(var screen)
     signal broadcastSysStats(var screen)
     signal broadcastControlCenter(var screen)
@@ -500,7 +556,7 @@ ShellRoot {
         function spotlight(mon: string): void { root.fifoScreenReader(mon, root.broadcastSpotlight) }
         function overlays(mon: string): void { root.fifoScreenReader(mon, root.broadcastOverlaysControl) }
         function screenshot(mon: string): void { root.fifoScreenReader(mon, root.broadcastScreenshot) }
-        // volume/brightness: Process wpctl/brightnessctl (OSD reactivo)
+        // volume nativo PipeWire / brightness: Process brightnessctl (OSD reactivo)
         function volume(cmd: string): void { root._volumeCmd(cmd) }
         function brightness(cmd: string): void { root._brightnessCmd(cmd) }
     }
@@ -584,6 +640,9 @@ ShellRoot {
             notification.tracked = true   // MUST be first — prevents discard
             if (notification.lastGeneration) return  // skip re-emitted notifications on reload
             const icon     = notification.image !== "" ? notification.image : notification.appIcon
+            // Instrumentación iconos (odd/tasks/notif-icon-log.md): formatos crudos para
+            // futura simplificación. Cero efecto funcional.
+            console.log("[notif-icon]", JSON.stringify({ app: notification.appName ?? "", icon: icon ?? "", appIcon: notification.appIcon ?? "", image: notification.image ?? "" }))
             const urgent   = notification.urgency === NotificationUrgency.Critical
             const category = root.classifyExternalNotification(notification, urgent)
             console.log("[notif] insert", notification.summary, notification.body)
@@ -601,7 +660,7 @@ ShellRoot {
             if (mode !== "popup") return
             // notification.actions QList<NotificationAction*> (qmllint no resuelve genérico)
             // qmllint disable unresolved-type
-            root.broadcastNotify(notification.summary, notification.body, icon, urgent, category === "media", notification.actions)
+            root.broadcastNotify(notification.summary, notification.body, icon, urgent, category === "media", notification.actions, root._getFocusedScreen())
             // qmllint enable unresolved-type
         }
     }
@@ -622,7 +681,8 @@ ShellRoot {
             corner:       root._notifPosition
             Connections {
                 target: root
-                function onBroadcastNotify(title, body, icon, active, isMedia, actions) {
+                function onBroadcastNotify(title, body, icon, active, isMedia, actions, screen) {
+                    if (notifPopup.modelData !== screen) return
                     notifPopup.show(title, body, icon, active, isMedia, actions)
                 }
             }
@@ -778,35 +838,34 @@ ShellRoot {
         }
     }
 
-    // VOLUME OSD: IPC volume → wpctl, broadcastVolume (Pipewire reactivo)
+    // VOLUME OSD: IPC volume → setter nativo PipeWire (sin wpctl), broadcastVolume (reactivo)
+    // Bind del sink — requerido para que .audio.volume/.muted sea válido al escribir.
+    property var _volTracker: PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
+
     function _volumeCmd(cmd) {
         const parts = (cmd ?? "").trim().split(/\s+/)
         const op = parts[0]
-        const n  = parts[1] ?? "5"
-        let args = []
+        const audio = Pipewire.defaultAudioSink?.audio ?? null
+        if (!audio) return
         if (op === "mute") {
-            args = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
-        } else if (op === "increment") {
-            args = ["wpctl", "set-volume", "--limit", "1.5", "@DEFAULT_AUDIO_SINK@", n + "%+"]
-        } else if (op === "decrement") {
-            args = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", n + "%-"]
+            if (typeof audio.muted !== "boolean") return
+            audio.muted = !audio.muted
         } else {
-            return
-        }
-        volumeCmdProc.command = args
-        volumeCmdProc.running = true
-    }
-
-    Process {
-        id: volumeCmdProc
-        running: false
-        // qmllint disable signal-handler-parameters
-        onExited: {
-            if (root.shouldEmitInternal("volume", "osd", "osd")) {
-                root.broadcastVolume()
+            const step = parseFloat(parts[1] ?? "5") / 100
+            if (!isFinite(step)) return
+            const cur = audio.volume
+            if (typeof cur !== "number" || isNaN(cur)) return
+            if (op === "increment") {
+                audio.volume = Math.min(1.5, cur + step)
+            } else if (op === "decrement") {
+                audio.volume = Math.max(0, cur - step)
+            } else {
+                return
             }
         }
-        // qmllint enable signal-handler-parameters
+        if (root.shouldEmitInternal("volume", "osd", "osd")) {
+            root.broadcastVolume(root._getFocusedScreen())
+        }
     }
 
     Variants {
@@ -817,7 +876,8 @@ ShellRoot {
             screen: modelData
             Connections {
                 target: root
-                function onBroadcastVolume() {
+                function onBroadcastVolume(screen) {
+                    if (volumeOsdInst.modelData !== screen) return
                     volumeOsdInst.show()
                 }
             }
@@ -844,7 +904,7 @@ ShellRoot {
             splitMarker: "\n"
             onRead: line => {
                 if (root.shouldEmitInternal("brightness", "osd", "osd")) {
-                    root.broadcastBrightness(parseInt(line.trim()))
+                    root.broadcastBrightness(parseInt(line.trim()), root._getFocusedScreen())
                 }
             }
         }
@@ -858,7 +918,8 @@ ShellRoot {
             screen: modelData
             Connections {
                 target: root
-                function onBroadcastBrightness(pct) {
+                function onBroadcastBrightness(pct, screen) {
+                    if (brightnessOsdInst.modelData !== screen) return
                     brightnessOsdInst.show(pct)
                 }
             }
@@ -895,19 +956,19 @@ ShellRoot {
             root.broadcastNotify(
                 "󰂄 Cargando",
                 "Cargador conectado — " + pct + "%",
-                "battery-good", false, false, []
+                "battery-good", false, false, [], root._getFocusedScreen()
             )
         } else if (s === UPowerDeviceState.Discharging || s === UPowerDeviceState.PendingDischarge) {
             root.broadcastNotify(
                 "󰂃 Desconectado",
                 "Cargador desconectado — " + pct + "%",
-                "battery", false, false, []
+                "battery", false, false, [], root._getFocusedScreen()
             )
         } else if (s === UPowerDeviceState.FullyCharged) {
             root.broadcastNotify(
                 "󰁹 Carga completa",
                 "Batería al " + pct + "%",
-                "battery-full", false, false, []
+                "battery-full", false, false, [], root._getFocusedScreen()
             )
         }
     }
@@ -941,7 +1002,7 @@ ShellRoot {
                 root.broadcastNotify(
                     "󰂃 Batería crítica",
                     "Solo queda " + pct + "% — conectá el cargador",
-                    "battery-caution", true, false, []
+                    "battery-caution", true, false, [], root._getFocusedScreen()
                 )
             } else {
                 // Warn thresholds desc
@@ -954,7 +1015,7 @@ ShellRoot {
                         root.broadcastNotify(
                             "󰁽 Batería baja",
                             "Queda " + pct + "% de batería",
-                            icon, false, false, []
+                            icon, false, false, [], root._getFocusedScreen()
                         )
                         break
                     }
