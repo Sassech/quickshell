@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Io
 import "../Components"
 
 Rectangle {
@@ -40,28 +39,10 @@ Rectangle {
         }
     }
 
-    // Carga el conteo una vez al inicio; se actualiza vía countUpdated(n) desde el modal
-    Component.onCompleted: countProc.running = true
-
+    // Sin seed al arranque (cero procesos): el badge arranca oculto y se siembra
+    // vía updateCount(n) desde el broadcast del modal al primer open.
     function updateCount(n) {
         if (!isNaN(n) && n >= 0) root.entryCount = n
-    }
-
-    property string _countBuf: ""
-    Process {
-        id: countProc
-        command: ["bash", "-c", "cliphist list 2>/dev/null | wc -l"]
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: data => root._countBuf = data
-        }
-        // qmllint disable signal-handler-parameters
-        onExited: {
-            const n = parseInt(root._countBuf.trim())
-            if (!isNaN(n)) root.entryCount = n
-            root._countBuf = ""
-        }
-        // qmllint enable signal-handler-parameters
     }
 
     MouseArea {
