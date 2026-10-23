@@ -55,7 +55,17 @@ check "installed lists fetched theme" grep -qx "Catppuccin-Mocha" <<< "$out"
 check "path prints install dir" test "$(bash "$SCRIPT" path Catppuccin-Mocha)" = "$dest"
 
 bash "$SCRIPT" fetch Catppuccin-Mocha > /dev/null 2>&1
+check "re-fetch exits 0" test $? -eq 0
 check "re-fetch is idempotent" test -f "$dest/kitty.theme"
+
+err="$(HYDE_THEMES_REPO="file://$WORK/missing-repo" bash "$SCRIPT" fetch Catppuccin-Mocha 2>&1 > /dev/null)"
+check "clone failure surfaces git's error" grep -qi "repository" <<< "$err"
+check "clone failure keeps existing install" test -f "$dest/kitty.theme"
+
+EMPTY="$WORK/empty"
+git init -q -b main "$EMPTY" && git -C "$EMPTY" commit -q --allow-empty -m init
+HYDE_THEMES_REPO="file://$EMPTY" bash "$SCRIPT" list > /dev/null 2>&1
+check "list with no themes exits 0" test $? -eq 0
 
 bash "$SCRIPT" fetch Does-Not-Exist > /dev/null 2>&1
 rc=$?

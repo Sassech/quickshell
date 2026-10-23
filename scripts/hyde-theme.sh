@@ -21,7 +21,10 @@ valid_name() {
 
 # Remote theme branches (needs network for the default repo).
 cmd_list() {
-    git ls-remote --heads "$REPO" | sed 's#.*refs/heads/##' | grep -vx -e main -e master | sort
+    local heads
+    heads="$(git ls-remote --heads "$REPO")"
+    # grep exits 1 on no match; an empty theme list is not an error.
+    sed 's#.*refs/heads/##' <<< "$heads" | { grep -vx -e main -e master -e '' || true; } | sort
 }
 
 # Fetched themes; `.name` marks a complete install.
@@ -46,8 +49,9 @@ cmd_fetch() {
     mkdir -p "$THEMES_DIR"
     FETCH_TMP="$(mktemp -d "$THEMES_DIR/.fetch.XXXXXX")"
 
-    if ! git clone -q --depth 1 --single-branch -b "$branch" "$REPO" "$FETCH_TMP/repo" 2>/dev/null; then
-        echo "❌ Theme not found: $branch" >&2
+    # git's own stderr stays visible: a typo, an outage and a full disk need different fixes.
+    if ! git clone -q --depth 1 --single-branch -b "$branch" "$REPO" "$FETCH_TMP/repo"; then
+        echo "❌ Could not fetch theme '$branch' from $REPO (see git error above)" >&2
         return 1
     fi
 
@@ -64,9 +68,15 @@ cmd_fetch() {
     [[ -d "$FETCH_TMP/repo/Source" ]] && mv "$FETCH_TMP/repo/Source" "$FETCH_TMP/theme/Source"
     printf '%s\n' "$name" > "$FETCH_TMP/theme/.name"
 
-    # Keep the previous copy until the new one is in place.
-    [[ -e "$THEMES_DIR/$branch" ]] && mv "$THEMES_DIR/$branch" "$FETCH_TMP/old"
-    mv "$FETCH_TMP/theme" "$THEMES_DIR/$branch"
+    # Park the previous copy and put it back if the swap fails (the EXIT trap wipes FETCH_TMP).
+    if [[ -e "$THEMES_DIR/$branch" ]]; then
+        mv "$THEMES_DIR/$branch" "$FETCH_TMP/old"
+    fi
+    if ! mv "$FETCH_TMP/theme" "$THEMES_DIR/$branch"; then
+        if [[ -e "$FETCH_TMP/old" ]]; then mv "$FETCH_TMP/old" "$THEMES_DIR/$branch"; fi
+        echo "❌ Could not install theme '$branch'; previous copy restored" >&2
+        return 1
+    fi
     echo "✅ $name → $THEMES_DIR/$branch"
 }
 
