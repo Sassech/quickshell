@@ -10,6 +10,12 @@
 #   wallpaper-set.sh /ruta/imagen.png OUT  → cambia fondo solo en el monitor OUT (p.ej. eDP-1)
 #   wallpaper-set.sh --restore             → restaura el fondo de cada monitor conectado
 #                                             desde lo persistido (usado al arrancar)
+#   wallpaper-set.sh --theme-only          → solo regenera el tema (sin tocar el fondo),
+#                                             desde config/current-wallpaper (usado por theme-set.sh)
+#
+# Origen de la paleta: config/theme-source (escrito por theme-set.sh).
+#   `matugen` o ausente → Material You desde el fondo (comportamiento por defecto)
+#   `hyde:<Rama>`       → tema HyDE instalado; cambiar el fondo conserva su paleta
 #
 # Hyprland keybind (Lua 0.56+, hyprland.conf.lua — ejemplo genérico):
 #   hl.bind({ mods = { "$mod", "SHIFT" }, key = "T",
@@ -25,6 +31,8 @@ PARSE_SCRIPT="$QS_DIR/scripts/parse-matugen.py"
 HYPRLOCK="$HOME/.config/hypr/hyprlock.conf"
 CURRENT_FILE="$QS_DIR/config/current-wallpaper"
 MONITORS_FILE="$QS_DIR/config/wallpaper-monitors.json"
+THEME_SOURCE_FILE="$QS_DIR/config/theme-source"
+HYDE_SCRIPT="$QS_DIR/scripts/hyde-theme.sh"
 
 mkdir -p "$QS_DIR/config"
 [[ -f "$MONITORS_FILE" ]] || echo '{}' > "$MONITORS_FILE"
@@ -32,7 +40,7 @@ mkdir -p "$QS_DIR/config"
 ensure_daemon() {
     if ! pgrep -x swww-daemon > /dev/null; then
         swww-daemon --no-cache &
-        for i in $(seq 1 20); do swww query &>/dev/null && break; sleep 0.3; done
+        for _ in $(seq 1 20); do swww query &>/dev/null && break; sleep 0.3; done
     fi
 }
 
@@ -141,14 +149,46 @@ save_monitor_entry() {
     mv "$tmp" "$MONITORS_FILE"
 }
 
+# Origen de paleta persistido: `matugen` (por defecto) o `hyde:<Rama>`.
+theme_source() {
+    local src=""
+    [[ -f "$THEME_SOURCE_FILE" ]] && src=$(tr -d '\n' < "$THEME_SOURCE_FILE")
+    printf '%s\n' "${src:-matugen}"
+}
+
 regenerate_theme() {
-    local ref="$1"
+    local ref="${1:-}" src dir
+    src=$(theme_source)
+    if [[ "$src" == hyde:* ]]; then
+        # Un tema no instalado (o borrado) no debe romper el cambio de fondo:
+        # se avisa y se cae a matugen.
+        if dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}"); then
+            echo "Aplicando tema HyDE: ${src#hyde:}"
+            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$HYPRLOCK"
+            return
+        fi
+        echo "AVISO: tema HyDE '${src#hyde:}' no disponible; usando matugen" >&2
+    elif [[ "$src" != matugen ]]; then
+        echo "AVISO: origen de tema desconocido '$src'; usando matugen" >&2
+    fi
+    if [[ -z "$ref" || ! -f "$ref" ]]; then
+        echo "ERROR: No hay fondo para generar el tema con matugen: ${ref:-<ninguno>}" >&2
+        return 1
+    fi
     if is_video "$ref"; then
         ref=$(extract_frame "$ref")
     fi
     echo "Aplicando tema desde: $ref"
     python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$HYPRLOCK"
 }
+
+# ── Modo --theme-only: regenera el tema sin cambiar el fondo ────────────────
+if [[ "${1:-}" == "--theme-only" ]]; then
+    ref=""
+    [[ -f "$CURRENT_FILE" ]] && ref=$(tr -d '\n' < "$CURRENT_FILE")
+    regenerate_theme "$ref"
+    exit 0
+fi
 
 # ── Modo --restore: llamado una vez al arrancar Hyprland ────────────────────
 # Restaura el wallpaper de CADA monitor conectado desde wallpaper-monitors.json.
