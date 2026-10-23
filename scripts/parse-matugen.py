@@ -1,89 +1,300 @@
 #!/usr/bin/env python3
 """
-Runs matugen on the current wallpaper, parses the Material You dark palette,
-and regenerates Components/Theme.qml with the new colors.
-Called by wallpaper-set.sh.
+Builds the shell palette and regenerates Components/Theme.qml (and optionally
+hyprlock.conf) from it. Called by wallpaper-set.sh and theme-set.sh.
+
+Usage:
+    parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf]
+        Palette from matugen (Material You dark scheme of the wallpaper).
+    parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf]
+        Palette from an installed HyDE theme (kitty/waybar/rofi/hypr .theme
+        files, see docs/HYDE-PORT.md §3); no wallpaper is needed.
+
+Both sources produce one role dict that the renderers below consume.
 """
 import os
+import re
 import subprocess
 import sys
-import re
+from collections import namedtuple
 
-if len(sys.argv) < 3:
-    print("Usage: parse-matugen.py <wallpaper> <output-theme.qml>")
-    sys.exit(1)
+USAGE = ("Usage: parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf]\n"
+         "       parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf]")
 
-WALLPAPER = sys.argv[1]
-OUTPUT = sys.argv[2]
+# Order matches the rendered Theme.qml.
+ROLE_NAMES = (
+    "_bg", "surface1", "surface2", "surface3", "surface4", "overlay",
+    "muted3", "muted2", "muted1", "text", "accent", "accentDim", "accent2",
+    "error", "warning", "yellow", "success", "sky", "blue", "purple",
+)
 
-try:
-    result = subprocess.run(
-        ["matugen", "-m", "dark", "image", WALLPAPER,
-         "--prefer", "saturation", "--dry-run", "--show-colors"],
-        capture_output=True, text=True,
-        timeout=30,  # evita que matugen cuelgue indefinidamente
+# Colors with no source of their own (matugen has no M3 equivalent).
+FIXED = {
+    "yellow":  "#F9D492",
+    "success": "#8BD4A4",
+    "sky":     "#88C9D4",
+    "blue":    "#82AAFF",
+    "purple":  "#C4B5FD",
+}
+
+# roles: role → "#RRGGBB"; source: header comment; headings: the two section
+# titles; notes: role → trailing comment; count: colors read from the source.
+Palette = namedtuple("Palette", "roles source headings notes count")
+
+
+class PaletteError(Exception):
+    pass
+
+
+# ── Colors ────────────────────────────────────────────────────────────────────
+def parse_color(value):
+    """Returns "#RRGGBB" (alpha dropped) or None for anything unrecognized."""
+    v = value.strip().lower()
+    m = re.fullmatch(r"#([0-9a-f]{3,8})", v)
+    if m:
+        h = m.group(1)
+        if len(h) in (3, 4):
+            return "#" + "".join(ch * 2 for ch in h[:3]).upper()
+        if len(h) in (6, 8):
+            return "#" + h[:6].upper()
+        return None
+    # Hyprland hex form: rgba(RRGGBBAA) / rgb(RRGGBB)
+    m = re.fullmatch(r"rgba?\(\s*([0-9a-f]{6}|[0-9a-f]{8})\s*\)", v)
+    if m:
+        return "#" + m.group(1)[:6].upper()
+    # Hyprland legacy form: 0xAARRGGBB
+    m = re.fullmatch(r"0x([0-9a-f]{8})", v)
+    if m:
+        return "#" + m.group(1)[2:].upper()
+    # CSS form: rgb(r, g, b) / rgba(r, g, b, a)
+    m = re.fullmatch(r"rgba?\(([^)]*)\)", v)
+    if m:
+        parts = [p.strip() for p in m.group(1).split(",")]
+        if len(parts) not in (3, 4):
+            return None
+        try:
+            rgb = [max(0, min(255, round(float(p)))) for p in parts[:3]]
+        except ValueError:
+            return None
+        return "#" + "".join(f"{c:02X}" for c in rgb)
+    return None
+
+
+def _rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def mix(a, b, t):
+    """Linear blend from a (t=0) to b (t=1)."""
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(_rgb(a), _rgb(b)))
+
+
+# ── HyDE theme files ──────────────────────────────────────────────────────────
+def strip_header(text):
+    """Drops the HyDE `target|cmd` header, which always starts with a path."""
+    first, _, rest = text.partition("\n")
+    if re.match(r"\s*(\$\{?HOME\}?|~|/)\S*/", first):
+        return rest
+    return text
+
+
+def parse_kitty(text):
+    colors = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and not parts[0].startswith("#"):
+            color = parse_color(parts[1])
+            if color:
+                colors[parts[0].lower()] = color
+    return colors
+
+
+def parse_waybar(text):
+    colors = {}
+    for m in re.finditer(r"@define-color\s+([\w-]+)\s+([^;]+);", text):
+        color = parse_color(m.group(2))
+        if color:
+            colors[m.group(1).lower()] = color
+    return colors
+
+
+def parse_rofi(text):
+    """`name: value;` entries of the global `* { }` block only."""
+    m = re.search(r"\*\s*\{([^}]*)\}", text)
+    colors = {}
+    if not m:
+        return colors
+    for name, value in re.findall(r"([\w-]+)\s*:\s*([^;]+);", m.group(1)):
+        color = parse_color(value)
+        if color:
+            colors[name.lower()] = color
+    return colors
+
+
+def parse_hypr_border(text):
+    """Colors of the first `col.active_border` (the `general` one), in order."""
+    m = re.search(r"^\s*col\.active_border\s*=\s*(.+)$", text, re.MULTILINE)
+    if not m:
+        return []
+    tokens = re.findall(r"rgba?\([^)]*\)|0x[0-9a-fA-F]{8}|#[0-9a-fA-F]{3,8}", m.group(1))
+    return [c for c in map(parse_color, tokens) if c]
+
+
+def _read(theme_dir, name):
+    try:
+        with open(os.path.join(theme_dir, name), encoding="utf-8", errors="replace") as f:
+            return strip_header(f.read())
+    except OSError:
+        return ""
+
+
+def _first(*candidates):
+    return next((c for c in candidates if c), None)
+
+
+def hyde_palette(theme_dir):
+    """Role mapping of docs/HYDE-PORT.md §3; every role has a fallback chain."""
+    kitty = parse_kitty(_read(theme_dir, "kitty.theme"))
+    waybar = parse_waybar(_read(theme_dir, "waybar.theme"))
+    rofi = parse_rofi(_read(theme_dir, "rofi.theme"))
+    border = parse_hypr_border(_read(theme_dir, "hypr.theme"))
+    count = len(kitty) + len(waybar) + len(rofi) + len(border)
+    if not count:
+        raise PaletteError(f"No palette found in HyDE theme {theme_dir} "
+                           "(kitty/waybar/rofi/hypr .theme files missing or without colors)")
+
+    k = kitty.get
+    term_bg = _first(k("background"), waybar.get("main-bg"), rofi.get("main-bg"), "#141318")
+    bg = _first(waybar.get("main-bg"), rofi.get("main-bg"), term_bg)
+    text = _first(k("foreground"), waybar.get("main-fg"), rofi.get("main-fg"), "#E6E1E9")
+    black = _first(k("color0"), mix(term_bg, text, 0.25))
+    muted2 = _first(k("color8"), k("color0"), mix(text, bg, 0.5))
+    accent = _first(rofi.get("main-br"), border[0] if border else None, k("color4"), "#CDBDFF")
+
+    roles = {
+        "_bg":       bg,
+        # Surfaces climb from the terminal background toward color0.
+        "surface1":  mix(term_bg, black, 0.15),
+        "surface2":  mix(term_bg, black, 0.30),
+        "surface3":  mix(term_bg, black, 0.45),
+        "surface4":  mix(term_bg, black, 0.60),
+        "overlay":   mix(term_bg, black, 0.75),
+        "muted3":    mix(muted2, bg, 0.5),
+        "muted2":    muted2,
+        "muted1":    _first(k("color15"), k("color7"), text),
+        "text":      text,
+        "accent":    accent,
+        "accentDim": _first(waybar.get("wb-act-bg"), mix(accent, bg, 0.6)),
+        "accent2":   _first(border[1] if len(border) > 1 else None,
+                            border[0] if border else None, accent),
+        "error":     _first(k("color1"), "#FFB4AB"),
+        "warning":   _first(k("color3"), FIXED["yellow"]),
+        "yellow":    _first(k("color3"), FIXED["yellow"]),
+        "success":   _first(k("color2"), FIXED["success"]),
+        "sky":       _first(k("color6"), FIXED["sky"]),
+        "blue":      _first(k("color4"), FIXED["blue"]),
+        "purple":    _first(k("color5"), FIXED["purple"]),
+    }
+    return Palette(
+        roles=roles,
+        source=f"HyDE theme: {os.path.basename(os.path.normpath(theme_dir))}",
+        headings=("── HyDE theme palette ─────────────────────────────────────────────",
+                  "── Semantic (theme terminal colors) ──────────────────────────────"),
+        notes={"_bg": "base color — internal use only"},
+        count=count,
     )
-except subprocess.TimeoutExpired:
-    print("ERROR: matugen tardó más de 30s, abortando.", file=sys.stderr)
-    sys.exit(1)
-
-raw = result.stdout + result.stderr
-
-# Parse the unicode box-drawing table: each row looks like
-#   │ name              │ #LIGHT │  │ #DARK  │  │
-colors = {}
-for line in raw.split("\n"):
-    parts = line.split("│")
-    if len(parts) >= 5:
-        name = parts[1].strip()
-        dark = parts[4].strip()
-        dark = dark.split()[0] if dark else ""
-        if re.match(r"^#[0-9A-Fa-f]{6}$", dark) and name:
-            colors[name] = dark.upper()
-
-if not colors:
-    print("ERROR: No colors parsed from matugen output.", file=sys.stderr)
-    print("Raw output:", raw[:400], file=sys.stderr)
-    sys.exit(1)
 
 
-def c(key, fallback):
-    return colors.get(key, fallback)
+# ── matugen ───────────────────────────────────────────────────────────────────
+def matugen_palette(wallpaper):
+    try:
+        result = subprocess.run(
+            ["matugen", "-m", "dark", "image", wallpaper,
+             "--prefer", "saturation", "--dry-run", "--show-colors"],
+            capture_output=True, text=True,
+            timeout=30,  # evita que matugen cuelgue indefinidamente
+        )
+    except subprocess.TimeoutExpired:
+        raise PaletteError("matugen tardó más de 30s, abortando.")
+
+    raw = result.stdout + result.stderr
+
+    # Parse the unicode box-drawing table: each row looks like
+    #   │ name              │ #LIGHT │  │ #DARK  │  │
+    colors = {}
+    for line in raw.split("\n"):
+        parts = line.split("│")
+        if len(parts) >= 5:
+            name = parts[1].strip()
+            dark = parts[4].strip()
+            dark = dark.split()[0] if dark else ""
+            if re.match(r"^#[0-9A-Fa-f]{6}$", dark) and name:
+                colors[name] = dark.upper()
+
+    if not colors:
+        raise PaletteError("No colors parsed from matugen output.\nRaw output: " + raw[:400])
+
+    def c(key, fallback):
+        return colors.get(key, fallback)
+
+    roles = {
+        "_bg":       c('surface_dim',               '#141318'),
+        "surface1":  c('surface_container_low',     '#1C1B20'),
+        "surface2":  c('surface_container',         '#201F24'),
+        "surface3":  c('surface_container_high',    '#2B292F'),
+        "surface4":  c('surface_container_highest', '#36343A'),
+        "overlay":   c('surface_bright',            '#3A383E'),
+        "muted3":    c('outline_variant',           '#48454E'),
+        "muted2":    c('outline',                   '#938F99'),
+        "muted1":    c('on_surface_variant',        '#CAC4CF'),
+        "text":      c('on_surface',                '#E6E1E9'),
+        "accent":    c('primary',                   '#CDBDFF'),
+        "accentDim": c('primary_container',         '#4B3E76'),
+        "accent2":   c('secondary',                 '#CBC3DC'),
+        "error":     c('error',                     '#FFB4AB'),
+        "warning":   c('tertiary',                  '#EEB8CA'),
+        **FIXED,
+    }
+    notes = {"_bg": "base color — internal use only"}
+    notes.update({k: "no M3 equivalent — fixed" for k in FIXED})
+    notes["blue"] += " (PowerSaver)"
+    notes["purple"] += " (Log out)"
+    return Palette(
+        roles=roles,
+        source=f"Wallpaper: {wallpaper}",
+        headings=("── Wallpaper-derived (Material You dark scheme) ──────────────────────",
+                  "── Semantic (also wallpaper-aware) ───────────────────────────────────"),
+        notes=notes,
+        count=len(colors),
+    )
 
 
-theme = f"""pragma Singleton
+# ── Renderers ─────────────────────────────────────────────────────────────────
+def _role_line(palette, name):
+    line = f'    readonly property color {name + ":":<14}"{palette.roles[name]}"'
+    note = palette.notes.get(name)
+    return f"{line}   // {note}" if note else line
+
+
+def render_theme(palette):
+    main = "\n".join(_role_line(palette, n) for n in ROLE_NAMES[:13])
+    semantic = "\n".join(_role_line(palette, n) for n in ROLE_NAMES[13:])
+    return f"""pragma Singleton
 import QtQuick
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Theme — auto-generated by wallpaper-set.sh
-// Wallpaper: {WALLPAPER}
+// {palette.source}
 // Re-run  ~/.config/quickshell/scripts/wallpaper-set.sh  to update.
 // ─────────────────────────────────────────────────────────────────────────────
 QtObject {{
 
-    // ── Wallpaper-derived (Material You dark scheme) ──────────────────────
-    readonly property color _bg:          "{c('surface_dim',               '#141318')}"   // base color — internal use only
-    readonly property color surface1:     "{c('surface_container_low',     '#1C1B20')}"
-    readonly property color surface2:     "{c('surface_container',         '#201F24')}"
-    readonly property color surface3:     "{c('surface_container_high',    '#2B292F')}"
-    readonly property color surface4:     "{c('surface_container_highest', '#36343A')}"
-    readonly property color overlay:      "{c('surface_bright',            '#3A383E')}"
-    readonly property color muted3:       "{c('outline_variant',           '#48454E')}"
-    readonly property color muted2:       "{c('outline',                   '#938F99')}"
-    readonly property color muted1:       "{c('on_surface_variant',        '#CAC4CF')}"
-    readonly property color text:         "{c('on_surface',                '#E6E1E9')}"
-    readonly property color accent:       "{c('primary',                   '#CDBDFF')}"
-    readonly property color accentDim:    "{c('primary_container',         '#4B3E76')}"
-    readonly property color accent2:      "{c('secondary',                 '#CBC3DC')}"
+    // {palette.headings[0]}
+{main}
 
-    // ── Semantic (also wallpaper-aware) ───────────────────────────────────
-    readonly property color error:        "{c('error',                     '#FFB4AB')}"
-    readonly property color warning:      "{c('tertiary',                  '#EEB8CA')}"
-    readonly property color yellow:       "#F9D492"   // no M3 equivalent — fixed
-    readonly property color success:      "#8BD4A4"   // no M3 equivalent — fixed
-    readonly property color sky:          "#88C9D4"   // no M3 equivalent — fixed
-    readonly property color blue:         "#82AAFF"   // no M3 equivalent — fixed (PowerSaver)
-    readonly property color purple:       "#C4B5FD"   // no M3 equivalent — fixed (Log out)
+    // {palette.headings[1]}
+{semantic}
 
     // ── Computed alpha variants (auto-update from above) ──────────────────
     readonly property color dim:            Qt.rgba(_bg.r, _bg.g, _bg.b, 0.80)
@@ -100,43 +311,24 @@ QtObject {{
 }}
 """
 
-# Write atómico: escribir a .tmp y mover — Theme.qml nunca queda corrupto
-_tmp = OUTPUT + ".tmp"
-try:
-    with open(_tmp, "w") as f:
-        f.write(theme)
-    os.replace(_tmp, OUTPUT)  # atómico en POSIX
-except Exception as e:
-    # Limpiar .tmp si quedó
-    try:
-        os.unlink(_tmp)
-    except OSError:
-        pass
-    print(f"ERROR: No se pudo escribir {OUTPUT}: {e}", file=sys.stderr)
-    sys.exit(1)
 
-print(f"Theme.qml written ({len(colors)} colors extracted)")
-
-# ── Optional: regenerate hyprlock.conf ────────────────────────────────────────
-if len(sys.argv) >= 4:
-    HYPRLOCK = sys.argv[3]
-
+def render_hyprlock(roles):
     def rgba(hex_color, alpha="FF"):
         h = hex_color.lstrip("#")
         return f"rgba({h}{alpha})"
 
-    _base = c('surface_dim',               '#11140E')
-    _surf2 = c('surface_container',         '#1D211A')
-    _accent = c('primary',                   '#ABD28F')
-    _success = '#8BD4A4'
-    _warning = c('tertiary',                  '#A0CFCF')
-    _error = c('error',                     '#FFB4AB')
-    _text = c('on_surface',                '#E1E4D9')
-    _muted1 = c('on_surface_variant',        '#C4C8BB')
-    _muted2 = c('outline',                   '#8E9286')
-    _yellow = '#F9D492'
+    _base = roles["_bg"]
+    _surf2 = roles["surface2"]
+    _accent = roles["accent"]
+    _success = roles["success"]
+    _warning = roles["warning"]
+    _error = roles["error"]
+    _text = roles["text"]
+    _muted1 = roles["muted1"]
+    _muted2 = roles["muted2"]
+    _yellow = roles["yellow"]
 
-    hyprlock = f"""# hyprlock.conf — auto-generated by wallpaper-set.sh
+    return f"""# hyprlock.conf — auto-generated by wallpaper-set.sh
 # Do not edit manually; re-run wallpaper-set.sh to update.
 
 $font      = JetBrainsMono Nerd Font
@@ -250,16 +442,56 @@ label {{
 }}
 """
 
-    _tmp_hl = HYPRLOCK + ".tmp"
+
+def write_atomic(path, content):
+    """Write atómico: escribir a .tmp y mover — el destino nunca queda corrupto."""
+    tmp = path + ".tmp"
     try:
-        with open(_tmp_hl, "w") as f:
-            f.write(hyprlock)
-        os.replace(_tmp_hl, HYPRLOCK)
+        with open(tmp, "w") as f:
+            f.write(content)
+        os.replace(tmp, path)  # atómico en POSIX
     except Exception as e:
+        # Limpiar .tmp si quedó
         try:
-            os.unlink(_tmp_hl)
+            os.unlink(tmp)
         except OSError:
             pass
-        print(f"ERROR: No se pudo escribir {HYPRLOCK}: {e}", file=sys.stderr)
-        sys.exit(1)
-    print("hyprlock.conf written")
+        print(f"ERROR: No se pudo escribir {path}: {e}", file=sys.stderr)
+        return False
+    return True
+
+
+def main(argv):
+    args = list(argv)
+    hyde_dir = wallpaper = None
+    if args[:1] == ["--hyde-theme"]:
+        hyde_dir, args = (args[1] if len(args) > 1 else None), args[2:]
+    elif args:
+        wallpaper, args = args[0], args[1:]
+    if not args or (hyde_dir is None and wallpaper is None):
+        print(USAGE, file=sys.stderr)
+        return 1
+    output = args[0]
+    hyprlock = args[1] if len(args) >= 2 else None
+
+    try:
+        palette = hyde_palette(hyde_dir) if hyde_dir is not None else matugen_palette(wallpaper)
+    except PaletteError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+
+    # The palette is complete before anything is written: a bad source never
+    # touches the existing Theme.qml.
+    if not write_atomic(output, render_theme(palette)):
+        return 1
+    print(f"Theme.qml written ({palette.count} colors extracted)")
+
+    if hyprlock:
+        if not write_atomic(hyprlock, render_hyprlock(palette.roles)):
+            return 1
+        print("hyprlock.conf written")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

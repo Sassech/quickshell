@@ -8,7 +8,7 @@ TODO
 docs
 assets/*
 .vscode
-scripts/__pycache__/*
+__pycache__/
 .atl/
 .codegraph/
 missfont.log
