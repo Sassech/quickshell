@@ -23,9 +23,14 @@ usage() {
     echo "Usage: $0 [--with <group>[,<group>...]] [--all] [--list-groups]"
 }
 
+# Sorted so --all installs in a stable order (associative arrays are unordered).
+group_names() {
+    printf '%s\n' "${!OPTIONAL_GROUPS[@]}" | sort
+}
+
 list_groups() {
     local group
-    for group in $(printf '%s\n' "${!OPTIONAL_GROUPS[@]}" | sort); do
+    for group in $(group_names); do
         printf '  %-8s %s\n' "$group" "${OPTIONAL_GROUPS[$group]}"
     done
 }
@@ -37,9 +42,11 @@ add_groups() {
     for group in "${_groups[@]}"; do
         [[ -z "$group" ]] && continue
         if [[ -z "${OPTIONAL_GROUPS[$group]+x}" ]]; then
-            echo "❌ Unknown group: $group"
-            echo "   Available groups:"
-            list_groups
+            {
+                echo "❌ Unknown group: $group"
+                echo "   Available groups:"
+                list_groups
+            } >&2
             exit 2
         fi
         [[ " ${selected_groups[*]} " == *" $group "* ]] || selected_groups+=("$group")
@@ -48,12 +55,12 @@ add_groups() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --with)        [[ $# -ge 2 ]] || { usage; exit 2; }; add_groups "$2"; shift ;;
+        --with)        [[ $# -ge 2 ]] || { usage >&2; exit 2; }; add_groups "$2"; shift ;;
         --with=*)      add_groups "${1#--with=}" ;;
-        --all)         add_groups "$(printf '%s,' "${!OPTIONAL_GROUPS[@]}")" ;;
+        --all)         add_groups "$(group_names | paste -sd,)" ;;
         --list-groups) list_groups; exit 0 ;;
         -h|--help)     usage; exit 0 ;;
-        *)             echo "❌ Unknown option: $1"; usage; exit 2 ;;
+        *)             { echo "❌ Unknown option: $1"; usage; } >&2; exit 2 ;;
     esac
     shift
 done

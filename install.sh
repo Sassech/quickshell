@@ -2,6 +2,13 @@
 # install.sh — QuickShell configuration and package installer
 set -euo pipefail
 
+# Informational flags never install anything: answer them without root.
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help|--list-groups) exec bash "$(dirname "${BASH_SOURCE[0]}")/packages.sh" "$@" ;;
+    esac
+done
+
 # Require root — re-launch with sudo automatically
 if [[ "$EUID" -ne 0 ]]; then
     exec sudo bash "$0" "$@"
