@@ -17,3 +17,5 @@ scripts/qs-helper/qs-helper
 .qmllint/
 .qmllint.ini
 .qmlls.ini
+NATIVE-AUDIT.md
+odd/
