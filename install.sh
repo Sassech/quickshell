@@ -40,8 +40,10 @@ info() { echo "   $*"; }
 # ─────────────────────────────────────────────────────────────────────────────
 # 0. Install packages
 # ─────────────────────────────────────────────────────────────────────────────
-"$SCRIPT_DIR/packages.sh" || true
-# packages.sh always exits 0; failures are reported in its summary.
+# Arguments are forwarded, e.g. `./install.sh --with dev,media` or `--all`.
+# packages.sh exits 0 even on package failures (reported in its summary);
+# exit 2 means invalid arguments and aborts the install.
+"$SCRIPT_DIR/packages.sh" "$@" || { rc=$?; if [[ $rc -eq 2 ]]; then exit 2; fi; }
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 0.5 Install qs-helper (Go binary) — downloaded from GitHub Releases

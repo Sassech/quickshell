@@ -3,6 +3,60 @@
 set -uo pipefail
 # Note: set -e intentionally omitted — we collect failures and report at the end
 # instead of aborting mid-run. The caller (install.sh) checks exit code.
+#
+# Usage: packages.sh [--with <group>[,<group>...]] [--all] [--list-groups]
+# Without flags only the base packages are installed. Exit 2 = usage error.
+
+# ── Optional groups — opt-in, checked by rpm package name ─────────────────────
+# Mirrors HyDE's package lists (incl. its commented-out extras); see docs/HYDE-PORT.md §5.
+# `code` needs the Microsoft repo; `steam` needs RPM Fusion nonfree.
+declare -A OPTIONAL_GROUPS=(
+  ["theming"]="kvantum qt5ct qt6ct nwg-look hyprpicker hyprsunset jetbrains-mono-fonts google-noto-emoji-fonts google-noto-sans-cjk-fonts"
+  ["shell"]="starship fastfetch fzf bat eza duf zsh-autosuggestions zsh-syntax-highlighting trash-cli"
+  ["dev"]="code neovim vim-enhanced lua luarocks"
+  ["media"]="obs-studio wf-recorder wl-screenrec satty"
+  ["gaming"]="steam gamemode mangohud gamescope lutris"
+  ["utils"]="udiskie pavucontrol pamixer blueman zbar nwg-displays"
+)
+
+usage() {
+    echo "Usage: $0 [--with <group>[,<group>...]] [--all] [--list-groups]"
+}
+
+list_groups() {
+    local group
+    for group in $(printf '%s\n' "${!OPTIONAL_GROUPS[@]}" | sort); do
+        printf '  %-8s %s\n' "$group" "${OPTIONAL_GROUPS[$group]}"
+    done
+}
+
+selected_groups=()
+add_groups() {
+    local group
+    IFS=, read -ra _groups <<< "$1"
+    for group in "${_groups[@]}"; do
+        [[ -z "$group" ]] && continue
+        if [[ -z "${OPTIONAL_GROUPS[$group]+x}" ]]; then
+            echo "❌ Unknown group: $group"
+            echo "   Available groups:"
+            list_groups
+            exit 2
+        fi
+        [[ " ${selected_groups[*]} " == *" $group "* ]] || selected_groups+=("$group")
+    done
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --with)        [[ $# -ge 2 ]] || { usage; exit 2; }; add_groups "$2"; shift ;;
+        --with=*)      add_groups "${1#--with=}" ;;
+        --all)         add_groups "$(printf '%s,' "${!OPTIONAL_GROUPS[@]}")" ;;
+        --list-groups) list_groups; exit 0 ;;
+        -h|--help)     usage; exit 0 ;;
+        *)             echo "❌ Unknown option: $1"; usage; exit 2 ;;
+    esac
+    shift
+done
 
 # Require root for package installation
 if [[ "$EUID" -ne 0 ]]; then
@@ -136,6 +190,25 @@ for tool in "${!MANUAL_PKGS[@]}"; do
         skipped_manual+=("$tool — ${MANUAL_PKGS[$tool]}")
         echo "   ⚠️  $tool — not in Fedora repos, manual install needed (see summary)"
     fi
+done
+
+for group in "${selected_groups[@]}"; do
+    echo ""
+    echo "   ── optional group: $group"
+    for pkg in ${OPTIONAL_GROUPS[$group]}; do
+        inc total
+        if rpm -q "$pkg" &>/dev/null; then
+            echo "   ✅ $pkg"
+        else
+            echo "   ⬇  $pkg — installing..."
+            if dnf_install "$pkg"; then
+                echo "   ✅ $pkg installed"
+            else
+                inc failed
+                echo "   ❌ $pkg — install failed (see $LOG_FILE)"
+            fi
+        fi
+    done
 done
 
 echo ""
