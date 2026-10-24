@@ -96,7 +96,7 @@ THEME_PROPERTIES = [
     "successSurface", "hover", "hover2", "surfaceHover", "borderSubtle",
 ]
 
-# Design tokens (T5); also names that must never change once used.
+# Design-token properties; like the colors, their names must never change once used.
 TOKEN_PROPERTIES = [
     "radiusSmall", "radius", "radiusLarge", "fontFamily",
     "fontSizeXs", "fontSizeSmall", "fontSize", "fontSizeMedium", "fontSizeLarge", "fontSizeXl",
@@ -194,6 +194,13 @@ class HyprRoundingTest(unittest.TestCase):
 
     def test_inline_form(self):
         self.assertEqual(pm.parse_hypr_rounding("decoration:rounding = 3\n"), 3)
+
+    def test_nested_groupbar_rounding_is_ignored(self):
+        text = "group {\n groupbar {\n  rounding = 2\n }\n}\ndecoration {\n rounding = 12\n}\n"
+        self.assertEqual(pm.parse_hypr_rounding(text), 12)
+
+    def test_groupbar_only_has_no_radius(self):
+        self.assertIsNone(pm.parse_hypr_rounding("group {\n groupbar {\n  rounding = 2\n }\n}\n"))
 
     def test_other_rounding_keys_are_ignored(self):
         self.assertIsNone(pm.parse_hypr_rounding("input {\n dots_rounding = -1\n}\n"))
