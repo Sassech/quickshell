@@ -38,10 +38,20 @@ HYDE_SCRIPT="$QS_DIR/scripts/hyde-theme.sh"
 mkdir -p "$QS_DIR/config"
 [[ -f "$MONITORS_FILE" ]] || echo '{}' > "$MONITORS_FILE"
 
+# Fedora 44 renamed swww to awww (same CLI); swww stays as a fallback for older systems.
+# A daemon that is already running wins, so an in-session upgrade never starts a second one.
+if pgrep -x swww-daemon > /dev/null 2>&1 && command -v swww > /dev/null 2>&1; then
+    WALL_BIN=swww
+elif command -v awww > /dev/null 2>&1; then
+    WALL_BIN=awww
+else
+    WALL_BIN=swww
+fi
+
 ensure_daemon() {
-    if ! pgrep -x swww-daemon > /dev/null; then
-        swww-daemon --no-cache &
-        for _ in $(seq 1 20); do swww query &>/dev/null && break; sleep 0.3; done
+    if ! pgrep -x "$WALL_BIN-daemon" > /dev/null; then
+        "$WALL_BIN-daemon" --no-cache &
+        for _ in $(seq 1 20); do "$WALL_BIN" query &>/dev/null && break; sleep 0.3; done
     fi
 }
 
@@ -90,7 +100,7 @@ start_mpvpaper() {
     # once ("You cannot use auto-pause and auto-stop together") — verified
     # empirically. -s (auto-stop) alone: heavier resource savings, matches
     # the original resource-usage rationale. loop-file=inf: without it mpv
-    # plays the clip once and exits, silently reverting to the swww layer
+    # plays the clip once and exits, silently reverting to the awww layer
     # underneath — verified empirically (an 8s test clip vanished after
     # finishing). A wallpaper must loop.
     mpvpaper -l bottom -s -o "hwdec=auto-safe no-audio loop-file=inf video-sync=display-resample framedrop=vo" "$output" "$path" \
@@ -216,7 +226,7 @@ if [[ "${1:-}" == "--restore" ]]; then
             start_mpvpaper "$wp" "$out" || true
         else
             kill_mpvpaper "$out"
-            swww img "$wp" -o "$out" --transition-type none || true
+            "$WALL_BIN" img "$wp" -o "$out" --transition-type none || true
         fi
         [[ -z "$ref" ]] && ref="$wp"
     done < <(connected_monitors)
@@ -245,7 +255,7 @@ if [[ $# -ge 1 ]]; then
         exit 1
     fi
 
-    # ── 2. Cambiar fondo (swww para imagen/gif, mpvpaper para video) ──────
+    # ── 2. Cambiar fondo (awww para imagen/gif, mpvpaper para video) ──────
     ensure_daemon
 
     if [[ -n "$OUTPUT" ]]; then
@@ -256,7 +266,7 @@ if [[ $# -ge 1 ]]; then
             # code != 0 → el picker QML muestra el error (onExited exitCode).
             start_mpvpaper "$WALLPAPER" "$OUTPUT"
         else
-            swww img "$WALLPAPER" -o "$OUTPUT" \
+            "$WALL_BIN" img "$WALLPAPER" -o "$OUTPUT" \
                 --transition-type wipe \
                 --transition-duration 0.8 \
                 --transition-angle 30 \
@@ -275,7 +285,7 @@ if [[ $# -ge 1 ]]; then
                 [[ -n "$out" ]] && start_mpvpaper "$WALLPAPER" "$out" || true
             done < <(connected_monitors)
         else
-            swww img "$WALLPAPER" \
+            "$WALL_BIN" img "$WALLPAPER" \
                 --transition-type wipe \
                 --transition-duration 0.8 \
                 --transition-angle 30 \
@@ -289,8 +299,8 @@ if [[ $# -ge 1 ]]; then
     echo "$WALLPAPER" > /tmp/qs-current-wallpaper
     echo "$WALLPAPER" > "$CURRENT_FILE"
 else
-    # Auto-detectar desde swww (toma el primero que reporte)
-    WALLPAPER=$(swww query 2>/dev/null | grep -oP '(?<=image: )[^\n]+' | head -1)
+    # Auto-detectar desde awww/swww (toma el primero que reporte)
+    WALLPAPER=$("$WALL_BIN" query 2>/dev/null | grep -oP '(?<=image: )[^\n]+' | head -1)
     if [[ -z "$WALLPAPER" ]]; then
         echo "ERROR: No se detectó fondo activo. Pasa la ruta como argumento."
         exit 1

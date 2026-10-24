@@ -74,12 +74,30 @@ QtObject {
         id: setBrightnessProc
         running: false
         command: ["brightnessctl", "set", ""]
+        // A slider drag sends values faster than brightnessctl exits: keep only the
+        // latest one and apply it afterwards, so the final position is never dropped.
+        // qmllint disable signal-handler-parameters
+        onExited: {
+            if (root._pendingBrightnessCmd.length === 0) return
+            command = root._pendingBrightnessCmd
+            root._pendingBrightnessCmd = []
+            running = true
+        }
+        // qmllint enable signal-handler-parameters
     }
+    property var _pendingBrightnessCmd: []
 
     function setBrightness(pct) {
         root.brightness = pct
         const raw = Math.round(pct / 100 * root._maxBrightness)
-        setBrightnessProc.command = ["brightnessctl", "set", String(raw)]
-        if (!setBrightnessProc.running) setBrightnessProc.running = true
+        // Same device the sysfs reading comes from (brightnessctl alone may pick another).
+        const dev = root._backlightPath.split("/").pop()
+        const cmd = dev ? ["brightnessctl", "-d", dev, "set", String(raw)] : ["brightnessctl", "set", String(raw)]
+        if (setBrightnessProc.running) {
+            root._pendingBrightnessCmd = cmd
+            return
+        }
+        setBrightnessProc.command = cmd
+        setBrightnessProc.running = true
     }
 }

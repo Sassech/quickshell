@@ -18,9 +18,13 @@ Rectangle {
     // Propiedad inyectada desde shell.qml — IdleInhibitor la necesita
     required property var barWindow
 
-    property bool inhibiting: false
-    property string idleTime: "--"
+    // Media only inhibits while it plays; only the manual toggle is persisted.
+    property bool manualInhibit: false
     property bool mediaPlaying: false
+    // A click while media inhibits turns it off until playback stops.
+    property bool mediaSuppressed: false
+    readonly property bool inhibiting: manualInhibit || (mediaPlaying && !mediaSuppressed)
+    property string idleTime: "--"
     property real _idleStartMs: 0
 
     Behavior on color { ColorAnimation { duration: 120 } }
@@ -35,8 +39,9 @@ Rectangle {
         path: Paths.config + "/idle-state.json"
         onLoaded: {
             try {
+                // The old {"inhibiting": ...} key also stored media playback, so it is ignored.
                 const d = JSON.parse(idleStateFile.text())
-                if (d.inhibiting === true) root.inhibiting = true
+                root.manualInhibit = d.manual === true
             } catch(e) {}
         }
     }
@@ -104,10 +109,7 @@ Rectangle {
             }
         }
         root.mediaPlaying = playing
-        if (root.mediaPlaying && !root.inhibiting) {
-            root.inhibiting = true
-            saveState({ inhibiting: true })
-        }
+        if (!playing) root.mediaSuppressed = false
     }
 
     // onValuesChanged cubre inserción/remoción de players.
@@ -176,14 +178,15 @@ Rectangle {
         cursorShape:  Qt.PointingHandCursor
 
         onClicked: {
-            root.inhibiting = !root.inhibiting
+            const turnOn = !root.inhibiting
+            root.manualInhibit = turnOn
+            root.mediaSuppressed = !turnOn && root.mediaPlaying
+            root.saveState({ manual: root.manualInhibit })
 
-            if (root.inhibiting) {
+            if (turnOn) {
                 root.sendNotif("normal", "☕ Idle bloqueado", "La pantalla no se apagará automáticamente");
-                root.saveState({ inhibiting: true });
             } else {
                 root.sendNotif("normal", "Idle restaurado", "El sistema volverá al comportamiento normal");
-                root.saveState({ inhibiting: false });
             }
         }
     }
