@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
 """
-Builds the shell palette and regenerates Components/Theme.qml (and optionally
-hyprlock.conf) from it. Called by wallpaper-set.sh and theme-set.sh.
+Builds the shell palette and regenerates Components/Theme.qml, and optionally
+hyprlock.conf and a palette JSON for the lockscreen, from it. Called by
+wallpaper-set.sh and theme-set.sh.
 
 Usage:
-    parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf]
+    parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf [palette.json]]
         Palette from matugen (Material You dark scheme of the wallpaper).
-    parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf]
+    parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf [palette.json]]
         Palette from an installed HyDE theme (kitty/waybar/rofi/hypr .theme
         files, see docs/HYDE-PORT.md §3); no wallpaper is needed.
 
 Both sources produce one role dict that the renderers below consume.
 """
+import json
 import os
 import re
 import subprocess
 import sys
 from collections import namedtuple
 
-USAGE = ("Usage: parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf]\n"
-         "       parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf]")
+USAGE = ("Usage: parse-matugen.py <wallpaper> <output-theme.qml> [hyprlock.conf [palette.json]]\n"
+         "       parse-matugen.py --hyde-theme <theme-dir> <output-theme.qml> [hyprlock.conf [palette.json]]")
 
 # Order matches the rendered Theme.qml.
 ROLE_NAMES = (
@@ -528,6 +530,7 @@ def main(argv):
         return 1
     output = args[0]
     hyprlock = args[1] if len(args) >= 2 else None
+    palette_json = args[2] if len(args) >= 3 else None
 
     try:
         palette = hyde_palette(hyde_dir) if hyde_dir is not None else matugen_palette(wallpaper)
@@ -545,6 +548,13 @@ def main(argv):
         if not write_atomic(hyprlock, render_hyprlock(palette.roles)):
             return 1
         print("hyprlock.conf written")
+
+    # The lockscreen runs as its own config root and cannot import Theme, so it
+    # reads the same roles from a JSON file inside that root.
+    if palette_json:
+        if not write_atomic(palette_json, json.dumps(palette.roles, indent=2) + "\n"):
+            return 1
+        print("palette.json written")
     return 0
 
 

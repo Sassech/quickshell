@@ -29,6 +29,8 @@ QS_DIR="$HOME/.config/quickshell"
 THEME_FILE="$QS_DIR/Components/Theme.qml"
 PARSE_SCRIPT="$QS_DIR/scripts/parse-matugen.py"
 HYPRLOCK="$HOME/.config/hypr/hyprlock.conf"
+# The lockscreen config root can only read files inside lockscreen/.
+LOCK_PALETTE="$QS_DIR/lockscreen/palette.json"
 CURRENT_FILE="$QS_DIR/config/current-wallpaper"
 MONITORS_FILE="$QS_DIR/config/wallpaper-monitors.json"
 THEME_SOURCE_FILE="$QS_DIR/config/theme-source"
@@ -164,7 +166,7 @@ regenerate_theme() {
         # se avisa y se cae a matugen.
         if dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}"); then
             echo "Aplicando tema HyDE: ${src#hyde:}"
-            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$HYPRLOCK"
+            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$HYPRLOCK" "$LOCK_PALETTE"
             return
         fi
         echo "AVISO: tema HyDE '${src#hyde:}' no disponible; usando matugen" >&2
@@ -179,7 +181,7 @@ regenerate_theme() {
         ref=$(extract_frame "$ref")
     fi
     echo "Aplicando tema desde: $ref"
-    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$HYPRLOCK"
+    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$HYPRLOCK" "$LOCK_PALETTE"
 }
 
 # ── Modo --theme-only: regenera el tema sin cambiar el fondo ────────────────

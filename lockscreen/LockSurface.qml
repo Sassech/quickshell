@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 
 // LockSurface — minimal per-screen lock UI (v1).
@@ -10,27 +11,43 @@ import Quickshell.Wayland
 // Auth flow lives in shell.qml; this surface only binds shared state and
 // emits attemptLogin when the user submits the password field.
 //
-// NOTE: self-contained palette (no `import "../Components"`). When
-// lockscreen/ runs as its own config root (`qs -p lockscreen`), the
-// Quickshell VFS blackholes QML imports escaping the config root, so the
-// shared Theme singleton is unreachable (verified in qs runtime logs).
-// A static dark palette keeps the locker dependency-free and always
-// renderable; it mirrors the wallpaper-derived Theme values.
+// NOTE: no `import "../Components"`. When lockscreen/ runs as its own config
+// root (`qs -p lockscreen`), the Quickshell VFS blackholes QML imports and
+// FileView reads escaping the config root, so the shared Theme singleton is
+// unreachable (verified in qs runtime logs). wallpaper-set.sh writes the
+// same palette roles to lockscreen/palette.json; the static values below are
+// the fallback when it is missing or invalid, so the locker always renders.
 WlSessionLockSurface {
     id: root
 
-    // Static palette mirroring Components/Theme.qml (see note above).
-    readonly property color _bg:      "#1A1112"
-    readonly property color _surface: "#22191A"
-    readonly property color _surface2: "#271D1E"
-    readonly property color _surface3: "#312828"
-    readonly property color _text:    "#F0DEDF"
-    readonly property color _muted1:  "#D7C1C2"
-    readonly property color _muted3:  "#524344"
-    readonly property color _accent:  "#FFB2B8"
-    readonly property color _accent2: "#E5BDBF"
-    readonly property color _error:   "#FFB4AB"
-    readonly property color _warning: "#E8C08E"
+    // Palette roles from palette.json (see note above), keyed like Theme.
+    property var _pal: ({})
+    function _role(key, fallback) {
+        const v = root._pal[key]
+        return typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v) ? v : fallback
+    }
+
+    FileView {
+        path: Quickshell.shellDir + "/palette.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try { root._pal = JSON.parse(text()) } catch (e) { root._pal = ({}) }
+        }
+        onLoadFailed: root._pal = ({})
+    }
+
+    readonly property color _bg:       _role("_bg",      "#1A1112")
+    readonly property color _surface:  _role("surface1", "#22191A")
+    readonly property color _surface2: _role("surface2", "#271D1E")
+    readonly property color _surface3: _role("surface3", "#312828")
+    readonly property color _text:     _role("text",     "#F0DEDF")
+    readonly property color _muted1:   _role("muted1",   "#D7C1C2")
+    readonly property color _muted3:   _role("muted3",   "#524344")
+    readonly property color _accent:   _role("accent",   "#FFB2B8")
+    readonly property color _accent2:  _role("accent2",  "#E5BDBF")
+    readonly property color _error:    _role("error",    "#FFB4AB")
+    readonly property color _warning:  _role("warning",  "#E8C08E")
 
     // Translucent dim tint (unit 2): lets the frozen screen show through
     // dimmed, approximating hyprlock's blurred-screenshot look
@@ -39,7 +56,7 @@ WlSessionLockSurface {
     // A pre-lock blurred screenshot (ScreencopyView captured before
     // locking) is the fallback if translucency proves insufficient —
     // deferred to gate review since live lock does not hold yet.
-    readonly property color _bgDim: Qt.rgba(0.102, 0.067, 0.071, 0.55)
+    readonly property color _bgDim: Qt.rgba(_bg.r, _bg.g, _bg.b, 0.55)
 
     // Shared state from shell.qml (same text on every monitor).
     required property var ctx
