@@ -119,6 +119,12 @@ declare -A SERVICE_PKGS=(
 # (dgop removed — system metrics are now read natively via QML FileView + /proc/sys)
 declare -A MANUAL_PKGS=()
 
+# ── Fallbacks: package names that differ on older Fedora releases ────────────
+# awww replaced swww in Fedora 44; wallpaper-set.sh works with either.
+declare -A FALLBACK_PKGS=(
+  ["awww"]="swww"
+)
+
 # ── dnf options — quiet + timeout prevents hanging on slow/dead mirrors ────────
 # Full output goes to LOG_FILE; only ✅/❌/⚠️ lines shown on terminal.
 DNF_OPTS=(-y -q --setopt=timeout=30 --setopt=minrate=1000)
@@ -150,6 +156,8 @@ for pkg in "${SIMPLE_PKGS[@]}"; do
         echo "   ⬇  $pkg — installing..."
         if dnf_install "$pkg"; then
             echo "   ✅ $pkg installed"
+        elif [[ -n "${FALLBACK_PKGS[$pkg]:-}" ]] && dnf_install "${FALLBACK_PKGS[$pkg]}"; then
+            echo "   ✅ ${FALLBACK_PKGS[$pkg]} installed (fallback for $pkg)"
         else
             inc failed
             echo "   ❌ $pkg — install failed (see $LOG_FILE)"
