@@ -52,4 +52,15 @@ bash "$QS/scripts/wallpaper-set.sh" --restore > /dev/null 2>&1
 check "restore exits 0" test $? -eq 0
 check "restore sends the saved image to awww" grep -q "^awww img $WP -o eDP-1 --transition-type none" "$LOG"
 
+# An in-session swww -> awww upgrade keeps using the swww daemon that is already running.
+OLD="$WORK/old"
+mkdir -p "$OLD"
+printf '#!/usr/bin/env bash\n[[ "$*" == "-x swww-daemon" ]]\n' > "$OLD/pgrep"
+printf '#!/usr/bin/env bash\n[[ "$1" == query ]] && exit 0\necho "swww $*" >> "$CALL_LOG"\n' > "$OLD/swww"
+chmod +x "$OLD"/*
+: > "$LOG"
+PATH="$OLD:$PATH" bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2>&1
+check "a running swww daemon is reused" grep -q "^swww img $WP -o eDP-1" "$LOG"
+check "no second wallpaper daemon is started" bash -c '! grep -q "daemon" "$1"' _ "$LOG"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

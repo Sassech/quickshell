@@ -39,12 +39,19 @@ mkdir -p "$QS_DIR/config"
 [[ -f "$MONITORS_FILE" ]] || echo '{}' > "$MONITORS_FILE"
 
 # Fedora 44 renamed swww to awww (same CLI); swww stays as a fallback for older systems.
-if command -v awww > /dev/null 2>&1; then WALL=awww; else WALL=swww; fi
+# A daemon that is already running wins, so an in-session upgrade never starts a second one.
+if pgrep -x swww-daemon > /dev/null 2>&1 && command -v swww > /dev/null 2>&1; then
+    WALL_BIN=swww
+elif command -v awww > /dev/null 2>&1; then
+    WALL_BIN=awww
+else
+    WALL_BIN=swww
+fi
 
 ensure_daemon() {
-    if ! pgrep -x "$WALL-daemon" > /dev/null; then
-        "$WALL-daemon" --no-cache &
-        for _ in $(seq 1 20); do "$WALL" query &>/dev/null && break; sleep 0.3; done
+    if ! pgrep -x "$WALL_BIN-daemon" > /dev/null; then
+        "$WALL_BIN-daemon" --no-cache &
+        for _ in $(seq 1 20); do "$WALL_BIN" query &>/dev/null && break; sleep 0.3; done
     fi
 }
 
@@ -219,7 +226,7 @@ if [[ "${1:-}" == "--restore" ]]; then
             start_mpvpaper "$wp" "$out" || true
         else
             kill_mpvpaper "$out"
-            "$WALL" img "$wp" -o "$out" --transition-type none || true
+            "$WALL_BIN" img "$wp" -o "$out" --transition-type none || true
         fi
         [[ -z "$ref" ]] && ref="$wp"
     done < <(connected_monitors)
@@ -259,7 +266,7 @@ if [[ $# -ge 1 ]]; then
             # code != 0 → el picker QML muestra el error (onExited exitCode).
             start_mpvpaper "$WALLPAPER" "$OUTPUT"
         else
-            "$WALL" img "$WALLPAPER" -o "$OUTPUT" \
+            "$WALL_BIN" img "$WALLPAPER" -o "$OUTPUT" \
                 --transition-type wipe \
                 --transition-duration 0.8 \
                 --transition-angle 30 \
@@ -278,7 +285,7 @@ if [[ $# -ge 1 ]]; then
                 [[ -n "$out" ]] && start_mpvpaper "$WALLPAPER" "$out" || true
             done < <(connected_monitors)
         else
-            "$WALL" img "$WALLPAPER" \
+            "$WALL_BIN" img "$WALLPAPER" \
                 --transition-type wipe \
                 --transition-duration 0.8 \
                 --transition-angle 30 \
@@ -293,7 +300,7 @@ if [[ $# -ge 1 ]]; then
     echo "$WALLPAPER" > "$CURRENT_FILE"
 else
     # Auto-detectar desde awww/swww (toma el primero que reporte)
-    WALLPAPER=$("$WALL" query 2>/dev/null | grep -oP '(?<=image: )[^\n]+' | head -1)
+    WALLPAPER=$("$WALL_BIN" query 2>/dev/null | grep -oP '(?<=image: )[^\n]+' | head -1)
     if [[ -z "$WALLPAPER" ]]; then
         echo "ERROR: No se detectó fondo activo. Pasa la ruta como argumento."
         exit 1
