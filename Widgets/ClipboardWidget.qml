@@ -6,7 +6,7 @@ Rectangle {
 
     implicitWidth:  50
     implicitHeight: 24
-    radius: 8
+    radius: Theme.radiusSmall
     color: mouseArea.containsMouse ? Theme.surface3 : Theme.surface2
 
     signal clicked()

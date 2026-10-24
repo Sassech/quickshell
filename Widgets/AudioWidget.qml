@@ -7,7 +7,7 @@ Rectangle {
 
     implicitWidth: row.implicitWidth + 16
     implicitHeight: 26
-    radius: 8
+    radius: Theme.radiusSmall
     color: Theme.surface2
 
     Behavior on color { ColorAnimation { duration: 100 } }

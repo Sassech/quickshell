@@ -4,7 +4,7 @@ import "../Components"
 Rectangle {
     id: root
 
-    radius: 8
+    radius: Theme.radiusSmall
     color: Theme.surface2
     implicitWidth: weatherRow.implicitWidth + 16
     implicitHeight: 28
