@@ -75,6 +75,11 @@ general {
     col.inactive_border = rgba(b4befecc) rgba(6c7086cc) 45deg
 }
 
+decoration {
+    rounding = 10
+    dim_special = 0.3
+}
+
 group {
     col.border_active = rgba(111111ff) rgba(222222ff) 45deg
 }
@@ -89,6 +94,13 @@ THEME_PROPERTIES = [
     "error", "warning", "yellow", "success", "sky", "blue", "purple",
     "dim", "cardBg", "cardBg2", "cardBg3", "scrim", "accentSurface",
     "successSurface", "hover", "hover2", "surfaceHover", "borderSubtle",
+]
+
+# Design tokens (T5); also names that must never change once used.
+TOKEN_PROPERTIES = [
+    "radiusSmall", "radius", "radiusLarge", "fontFamily",
+    "fontSizeXs", "fontSizeSmall", "fontSize", "fontSizeMedium", "fontSizeLarge", "fontSizeXl",
+    "spacingXs", "spacingSmall", "spacing", "spacingLarge",
 ]
 
 
@@ -176,6 +188,20 @@ class FileParserTest(unittest.TestCase):
         self.assertEqual(pm.parse_hypr_border("general {\n}\n"), [])
 
 
+class HyprRoundingTest(unittest.TestCase):
+    def test_decoration_block(self):
+        self.assertEqual(pm.parse_hypr_rounding(HYPR), 10)
+
+    def test_inline_form(self):
+        self.assertEqual(pm.parse_hypr_rounding("decoration:rounding = 3\n"), 3)
+
+    def test_other_rounding_keys_are_ignored(self):
+        self.assertIsNone(pm.parse_hypr_rounding("input {\n dots_rounding = -1\n}\n"))
+
+    def test_missing(self):
+        self.assertIsNone(pm.parse_hypr_rounding("general {\n}\n"))
+
+
 class HydePaletteTest(ThemeDirCase):
     def test_full_mapping(self):
         roles = pm.hyde_palette(self.write(FILES)).roles
@@ -255,6 +281,40 @@ class RenderTest(ThemeDirCase):
         text = pm.render_hyprlock(pm.hyde_palette(self.write(FILES)).roles)
         self.assertIn("outer_color = rgba(CBA6F7CC)", text)
         self.assertIn("color         = rgba(CDD6F4FF)", text)
+
+
+class TokenTest(ThemeDirCase):
+    def tokens(self, files):
+        return pm.render_theme(pm.hyde_palette(self.write(files)))
+
+    def test_radius_comes_from_hypr_rounding(self):
+        text = self.tokens(FILES)
+        self.assertIn("readonly property int    radius:         10", text)
+        self.assertIn("readonly property int    radiusSmall:    5", text)
+        self.assertIn("readonly property int    radiusLarge:    14", text)
+
+    def test_radius_defaults_without_rounding(self):
+        files = dict(FILES, **{"hypr.theme": "general {\n col.active_border = rgba(bb9af7ff)\n}\n"})
+        self.assertIn("readonly property int    radius:         8", self.tokens(files))
+
+    def test_square_theme_keeps_every_radius_at_zero(self):
+        files = dict(FILES, **{"hypr.theme": "decoration {\n rounding = 0\n}\n"})
+        text = self.tokens(files)
+        for name in ("radiusSmall", "radius", "radiusLarge"):
+            with self.subTest(token=name):
+                self.assertRegex(text, rf"readonly property int    {name}: +0\b")
+
+    def test_every_token_is_rendered(self):
+        text = self.tokens(FILES)
+        for name in TOKEN_PROPERTIES:
+            with self.subTest(token=name):
+                self.assertRegex(text, rf"readonly property (int|string) +{name}:")
+        self.assertIn('readonly property string fontFamily:     "JetBrainsMono Nerd Font"', text)
+
+    def test_matugen_palette_gets_default_tokens(self):
+        palette = pm.Palette(roles={n: "#000000" for n in pm.ROLE_NAMES}, source="Wallpaper: x",
+                             headings=("a", "b"), notes={}, count=1)
+        self.assertIn("readonly property int    radius:         8", pm.render_theme(palette))
 
 
 class CliTest(ThemeDirCase):
