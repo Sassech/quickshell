@@ -70,21 +70,10 @@ func recordFrecency(execStr string) {
 }
 
 // Helpers de output
-func pythonRepr(s string) string {
-	var b strings.Builder
-	b.WriteByte('\'')
-	for _, r := range s {
-		switch r {
-		case '\'':
-			b.WriteString(`\'`)
-		case '\\':
-			b.WriteString(`\\`)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('\'')
-	return b.String()
+// shellQuote: single-quotes s for bash -c; inside '...' nothing is special,
+// so each ' becomes: close the quote, an escaped quote, reopen the quote.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func shortPath(p string) string {
@@ -375,7 +364,7 @@ func fileCandidates(query string) []spotlightItem {
 			Type:     "file",
 			Name:     filepath.Base(c.path),
 			Detail:   shortPath(c.path),
-			Exec:     "xdg-open " + pythonRepr(c.path),
+			Exec:     "xdg-open " + shellQuote(c.path),
 			Icon:     "󰈙",
 			IconPath: "",
 		})
@@ -487,7 +476,7 @@ func appendShellCommand(query string, results *[]spotlightItem) {
 		return
 	}
 	cmdArgs := []string{"kitty", "-e", "bash", "-i", "-c",
-		fmt.Sprintf("history -s -- %s; exec bash", pythonRepr(query))}
+		fmt.Sprintf("history -s -- %s; exec bash", shellQuote(query))}
 	*results = append(*results, spotlightItem{
 		Type:     "cmd",
 		Name:     query,
