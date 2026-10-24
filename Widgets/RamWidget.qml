@@ -8,7 +8,7 @@ Rectangle {
 
     implicitWidth: 104
     implicitHeight: 24
-    radius: 8
+    radius: Theme.radiusSmall
     color: mouseArea.containsMouse ? Theme.surface3 : Theme.surface2
 
     property color accentColor: {

@@ -5,7 +5,7 @@ import "../Components"
 
 Rectangle {
     id: root
-    radius: 8
+    radius: Theme.radiusSmall
     color: Theme.surface2
     implicitWidth: 210
     implicitHeight: 28

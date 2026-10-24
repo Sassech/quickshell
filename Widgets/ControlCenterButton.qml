@@ -6,7 +6,7 @@ Rectangle {
     id: root
     signal clicked()
 
-    width: 24; height: 24; radius: 5
+    width: 24; height: 24; radius: Theme.radiusSmall
     color: ma.containsMouse ? Theme.surface3 : Theme.surface2
     Behavior on color { ColorAnimation { duration: 100 } }
 
