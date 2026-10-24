@@ -6,9 +6,10 @@
 #   wifi.sh psk <ssid>       print the saved password
 #   wifi.sh copy <ssid>      copy the saved password to the clipboard
 #
-# The SSID is always passed as an argument and the password only travels
-# through stdin/pipes, so neither is parsed by a shell nor visible in argv.
-# Messages for the UI go to stdout (the panel shows the first line); exit 1 on failure.
+# Neither the SSID nor the password is ever parsed by a shell: the SSID is an
+# argument and the password travels through stdin and pipes, so it stays out
+# of argv (one exception, see set_psk). Messages for the Spanish UI go to
+# stdout (the panel shows them); exit 1 on failure.
 
 set -uo pipefail
 
@@ -20,7 +21,7 @@ security_of() {
     local line
     while IFS= read -r line; do
         if [[ "${line#*:}" == "$1" ]]; then printf '%s\n' "${line%%:*}"; return; fi
-    done < <(nmcli -t -e no -f SECURITY,SSID dev wifi list 2>/dev/null)
+    done < <(nmcli -t -e no -f SECURITY,SSID dev wifi list --rescan no 2>/dev/null)
 }
 
 wifi_device() {
@@ -31,12 +32,24 @@ saved_psk() {
     nmcli -s -g 802-11-wireless-security.psk connection show id "$1" 2>/dev/null
 }
 
+# Stores the PSK and checks NetworkManager kept it (it rejects e.g. < 8 chars).
+# The editor trims surrounding spaces, so only such a passphrase goes through argv.
+set_psk() {
+    local ssid="$1" pass="$2"
+    if [[ "$pass" =~ ^[[:space:]]|[[:space:]]$ ]]; then
+        nmcli connection modify id "$ssid" wifi-sec.psk "$pass" > /dev/null 2>&1
+    else
+        printf 'set wifi-sec.psk %s\nsave\nquit\n' "$pass" | nmcli connection edit id "$ssid" > /dev/null 2>&1
+    fi
+    [[ "$(saved_psk "$ssid")" == "$pass" ]]
+}
+
 connect() {
-    local ssid="$1" pass="" sec km iface
+    local ssid="$1" pass="" sec km iface out
     IFS= read -r pass || true
     sec=$(security_of "$ssid")
     [[ "$sec" == "--" ]] && sec=""
-    [[ "$sec" == *802.1X* ]] && fail "Enterprise (802.1X) networks need nm-connection-editor"
+    [[ "$sec" == *802.1X* ]] && fail "Las redes empresariales (802.1X) requieren nm-connection-editor"
     if [[ -z "$sec" ]]; then
         # Not announced or open: a typed password still means WPA (hidden networks).
         if [[ -n "$pass" ]]; then km=wpa-psk; else km=""; fi
@@ -45,18 +58,21 @@ connect() {
     else
         km=wpa-psk
     fi
-    [[ -n "$km" && -z "$pass" ]] && fail "A password is required for $ssid"
+    [[ -n "$km" && -z "$pass" ]] && fail "Se requiere contraseña para $ssid"
     iface=$(wifi_device)
-    [[ -n "$iface" ]] || fail "No Wi-Fi device found"
+    [[ -n "$iface" ]] || fail "No se encontró un dispositivo Wi-Fi"
 
     nmcli connection delete id "$ssid" > /dev/null 2>&1 || true
-    local args=(connection add type wifi con-name "$ssid" ssid "$ssid" ifname "$iface")
+    # autoconnect stays off until the PSK is stored: NM never tries a half-built profile.
+    local args=(connection add type wifi con-name "$ssid" ssid "$ssid" ifname "$iface" autoconnect no)
     [[ -n "$km" ]] && args+=(wifi-sec.key-mgmt "$km")
-    nmcli "${args[@]}" > /dev/null 2>&1 || fail "Could not create the connection for $ssid"
-    if [[ -n "$km" ]]; then
-        printf 'set wifi-sec.psk %s\nsave\nquit\n' "$pass" | nmcli connection edit id "$ssid" > /dev/null 2>&1 \
-            || fail "Could not save the password for $ssid"
+    out=$(nmcli "${args[@]}" 2>&1) || fail "${out:-No se pudo crear la conexión}"
+    if [[ -n "$km" ]] && ! set_psk "$ssid" "$pass"; then
+        # Like the old single `con add`: a rejected password leaves no profile behind.
+        nmcli connection delete id "$ssid" > /dev/null 2>&1 || true
+        fail "Contraseña no válida para $ssid"
     fi
+    nmcli connection modify id "$ssid" connection.autoconnect yes > /dev/null 2>&1 || true
     nmcli connection up id "$ssid" ifname "$iface" 2>&1
 }
 
