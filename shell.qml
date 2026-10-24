@@ -924,16 +924,20 @@ ShellRoot {
         // qmllint enable signal-handler-parameters
     }
 
-    // BRIGHTNESS OSD: IPC brightness → brightnessctl, devuelve pct (no reactivo)
+    // BRIGHTNESS OSD: IPC brightness → scripts/brightness.sh, devuelve pct (no reactivo).
+    // Presses that arrive while a step runs are queued, not dropped.
+    property var _brightnessQueue: []
     function _brightnessCmd(cmd) {
         const parts = (cmd ?? "").trim().split(/\s+/)
         const op = parts[0]
-        const n  = parts[1] ?? "5"
+        const n  = /^[0-9]+$/.test(parts[1] ?? "") ? parts[1] : "5"
         if (op !== "increment" && op !== "decrement") return
-        const sign = op === "increment" ? "+" : "-"
-        brightnessCmdProc.command = ["bash", "-c",
-            "brightnessctl set '" + n + "%" + sign + "' >/dev/null 2>&1; " +
-            "echo $(( $(brightnessctl get) * 100 / $(brightnessctl max) ))"]
+        root._brightnessQueue.push(["bash", Paths.scripts + "/brightness.sh", op === "increment" ? "up" : "down", n])
+        root._runBrightnessQueue()
+    }
+    function _runBrightnessQueue() {
+        if (brightnessCmdProc.running || root._brightnessQueue.length === 0) return
+        brightnessCmdProc.command = root._brightnessQueue.shift()
         brightnessCmdProc.running = true
     }
 
@@ -948,6 +952,9 @@ ShellRoot {
                 }
             }
         }
+        // qmllint disable signal-handler-parameters
+        onExited: root._runBrightnessQueue()
+        // qmllint enable signal-handler-parameters
     }
 
     Variants {
