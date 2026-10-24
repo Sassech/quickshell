@@ -433,6 +433,7 @@ ShellRoot {
     signal broadcastControlCenter(var screen)
     signal broadcastOverlaysControl(var screen)
     signal broadcastScreenshot(var screen)
+    signal broadcastThemePicker(var screen)
     signal broadcastClipboardCount(int n)
 
     // Modal helpers: guard screen + broadcastCloseAll
@@ -556,6 +557,9 @@ ShellRoot {
         function spotlight(mon: string): void { root.fifoScreenReader(mon, root.broadcastSpotlight) }
         function overlays(mon: string): void { root.fifoScreenReader(mon, root.broadcastOverlaysControl) }
         function screenshot(mon: string): void { root.fifoScreenReader(mon, root.broadcastScreenshot) }
+        // themes: abre el selector; theme: aplica `matugen` o una rama de hyde-themes sin UI
+        function themes(mon: string): void { root.fifoScreenReader(mon, root.broadcastThemePicker) }
+        function theme(name: string): void { root._themeCmd(name) }
         // volume nativo PipeWire / brightness: Process brightnessctl (OSD reactivo)
         function volume(cmd: string): void { root._volumeCmd(cmd) }
         function brightness(cmd: string): void { root._brightnessCmd(cmd) }
@@ -595,6 +599,21 @@ ShellRoot {
                     if (folderBrowserInst.modelData !== screen) return
                     folderBrowserInst.open(initialPath)
                 }
+            }
+        }
+    }
+
+    // THEME PICKER
+    Variants {
+        model: Quickshell.screens
+        ThemePickerModal {
+            id: themePickerInst
+            property var modelData
+            screen: modelData
+            Connections {
+                target: root
+                function onBroadcastCloseAll(screen) { root.closeModalOnScreen(themePickerInst, screen) }
+                function onBroadcastThemePicker(screen) { root.toggleModal(themePickerInst, screen) }
             }
         }
     }
@@ -882,6 +901,22 @@ ShellRoot {
                 }
             }
         }
+    }
+
+    // THEME: IPC theme → theme-set.sh (args sin shell; theme-set.sh valida el nombre)
+    function _themeCmd(name) {
+        const n = (name ?? "").trim()
+        if (n === "" || themeCmdProc.running) return
+        themeCmdProc.command = n === "matugen"
+            ? ["bash", Paths.scripts + "/theme-set.sh", "matugen"]
+            : ["bash", Paths.scripts + "/theme-set.sh", "hyde", n]
+        themeCmdProc.running = true
+    }
+
+    Process {
+        id: themeCmdProc
+        running: false
+        stderr: SplitParser { onRead: line => console.warn("theme-set:", line) }
     }
 
     // BRIGHTNESS OSD: IPC brightness → brightnessctl, devuelve pct (no reactivo)

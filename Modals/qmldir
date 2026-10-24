@@ -9,5 +9,6 @@ OverlaysControl 1.0 OverlaysControl.qml
 QmModalBase 1.0 QmModalBase.qml
 ScreenshotModal 1.0 ScreenshotModal.qml
 SpotlightModal 1.0 SpotlightModal.qml
+ThemePickerModal 1.0 ThemePickerModal.qml
 VolumeOsd 1.0 VolumeOsd.qml
 WallpaperPickerModal 1.0 WallpaperPickerModal.qml
