@@ -52,9 +52,7 @@ PanelWindow {
             }
             BarIsland {
                 padding: Theme.spacing
-                MediaPlayer {
-                    id: mediaPlayerContent
-                }
+                MediaPlayer {}
             }
         }
         

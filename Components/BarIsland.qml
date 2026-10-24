@@ -10,10 +10,12 @@ Rectangle {
 
     property string shape: "pill"
     property int padding: Theme.spacingSmall
+    // Leaf: radius of the two nearly square corners (never above Theme.radius).
+    property int leafMinorRadius: 2
     default property alias content: row.data
 
     readonly property int _major: shape === "leaf" ? Theme.radiusLarge : Theme.radius
-    readonly property int _minor: shape === "leaf" ? Math.min(2, Theme.radius) : Theme.radius
+    readonly property int _minor: shape === "leaf" ? Math.min(root.leafMinorRadius, Theme.radius) : Theme.radius
 
     visible: row.visibleChildren.length > 0
     implicitWidth: row.implicitWidth + 2 * root.padding
