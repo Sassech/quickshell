@@ -52,6 +52,11 @@ PanelWindow {
         id: animCtrl
     }
 
+    CcScriptToggleController {
+        id: gameModeCtrl
+        script: "gamemode.sh"
+    }
+
     CcAudioController {
         id: audioCtrl
         panelVisible: root.visible
@@ -215,6 +220,7 @@ PanelWindow {
             brightnessCtrl.refresh()
             langCtrl.warmUp()
             animCtrl.refresh()
+            gameModeCtrl.refresh()
             root._pwRev++
             root._btRev++
             Qt.callLater(function() { ccCard.forceActiveFocus() })
@@ -320,6 +326,9 @@ PanelWindow {
                     langLayout:           root._langLayout
                     langLocale:           root._langLocale
                     animPresetName:       animCtrl.currentName
+                    gameModeOn:           gameModeCtrl.on
+                    gameModeBusy:         gameModeCtrl.busy
+                    gameModeError:        gameModeCtrl.error
                     powerLabelFn:         root._powerLabel
                     powerIconFn:          root._powerIcon
                     fmtTimeFn:            root._fmtTime
@@ -353,6 +362,7 @@ PanelWindow {
                         root.langRefresh()
                     }
                     onOpenAnimations: root._activePanel = "animations"
+                    onToggleGameMode: gameModeCtrl.toggle()
                 }
 
                 Item { width: parent.width; height: 8 }

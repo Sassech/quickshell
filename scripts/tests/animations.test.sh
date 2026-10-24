@@ -25,7 +25,7 @@ if [[ "${HYPR_FAIL:-0}" == 1 ]]; then echo 'error: hl.animation: no such animati
 echo ok
 EOF
 chmod +x "$BIN"/*
-export PATH="$BIN:$PATH" CALL_LOG="$LOG" ANIMATION_STATE="$WORK/state/animation-preset"
+export PATH="$BIN:$PATH" CALL_LOG="$LOG" ANIMATION_STATE="$WORK/state/animation-preset" GAMEMODE_STATE="$WORK/state/gamemode"
 
 leaves() { grep -o 'leaf = "[A-Za-z]*"' "$1" | sort; }
 

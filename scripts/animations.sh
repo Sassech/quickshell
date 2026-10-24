@@ -3,7 +3,8 @@
 #
 #   list         one "id<TAB>name<TAB>description" line per preset
 #   current      the saved preset id ("default" when none or unreadable)
-#   set <id>     load the preset into the running Hyprland and save it
+#   set <id>     load the preset into the running Hyprland and save it (while game
+#                mode is on it is only saved; gamemode.sh off loads it)
 #   apply        load the saved preset again
 #
 # The choice is saved in config/animation-preset; ~/.config/hypr/config/animations.lua
@@ -47,7 +48,7 @@ case "${1:-}" in
     current) current ;;
     set)
         [[ $# -eq 2 ]] && valid_id "$2" || usage
-        load "$2" || exit 1
+        if [[ "$(bash "$ROOT/scripts/gamemode.sh" status)" != on ]]; then load "$2" || exit 1; fi
         mkdir -p "$(dirname "$STATE_FILE")"
         printf '%s\n' "$2" > "$STATE_FILE"
         ;;

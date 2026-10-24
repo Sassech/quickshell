@@ -15,6 +15,7 @@ CcPanelOverlay 1.0 CcPanelOverlay.qml
 CcPowerBar 1.0 CcPowerBar.qml
 CcPowerController 1.0 CcPowerController.qml
 CcPowerPanel 1.0 CcPowerPanel.qml
+CcScriptToggleController 1.0 CcScriptToggleController.qml
 CcQuickToggles 1.0 CcQuickToggles.qml
 CcSlider 1.0 CcSlider.qml
 CcSliders 1.0 CcSliders.qml
