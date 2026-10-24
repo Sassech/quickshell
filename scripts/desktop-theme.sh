@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# desktop-theme.sh — carry a HyDE theme beyond the shell, the way HyDE's theme switch does:
+# kitty colors, Hyprland borders/rounding, GTK/icon/cursor themes from the theme's Source/,
+# and its Kvantum (Qt) theme when Kvantum is installed (`install.sh --with theming`).
+# Called by theme-set.sh; see docs/HYDE-PORT.md §1.
+#
+# Usage: desktop-theme.sh apply <theme-dir> | restore
+#   apply    Saves the current desktop settings once, then applies the theme. Idempotent.
+#   restore  Puts back the settings saved by the first apply (used when returning to matugen).
+#   Exit 2 = usage error. A missing tool (gsettings, hyprctl, kitty) only skips that part.
+set -euo pipefail
+
+QS_DIR="$HOME/.config/quickshell"
+ORIG_FILE="$QS_DIR/config/desktop-theme.orig"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+KITTY_DIR="$HOME/.config/kitty"
+KITTY_THEME="$KITTY_DIR/qs-theme.conf"
+KITTY_MARK="# quickshell theme (managed by desktop-theme.sh)"
+GS_SCHEMA="org.gnome.desktop.interface"
+
+usage() {
+    echo "Usage: $0 apply <theme-dir> | restore" >&2
+}
+
+have() { command -v "$1" > /dev/null 2>&1; }
+
+# join SEP ITEM... (IFS only joins on one character)
+join() {
+    local sep="$1" out="$2"; shift 2
+    for item in "$@"; do out+="$sep$item"; done
+    printf '%s' "$out"
+}
+
+# `$NAME = value` variables at the top of hypr.theme.
+hypr_var() {
+    sed -nE "s/^\\\$$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "$1/hypr.theme" | head -n1
+}
+
+# First `col.<name> = ...` value (general block; group uses col.border_* names).
+hypr_border() {
+    sed -nE "s/^[[:space:]]*col\\.$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "$1/hypr.theme" | head -n1
+}
+
+# `rounding` set directly in the decoration block (nested blocks have their own).
+hypr_rounding() {
+    awk '
+        { sub(/#.*/, "") }
+        /\{[[:space:]]*$/ { name = $0; sub(/[[:space:]]*\{[[:space:]]*$/, "", name); gsub(/^[[:space:]]+/, "", name); stack[++depth] = name; next }
+        /^[[:space:]]*\}/ { if (depth) depth--; next }
+        depth == 1 && stack[1] == "decoration" && match($0, /^[[:space:]]*rounding[[:space:]]*=[[:space:]]*[0-9]+/) {
+            sub(/.*=[[:space:]]*/, ""); print $1 + 0; exit
+        }
+    ' "$1/hypr.theme"
+}
+
+# hyprlang gradient ("rgba(..) rgba(..) 45deg") → Lua value for hl.config.
+border_to_lua() {
+    local colors=() angle="" tok
+    for tok in $1; do
+        case "$tok" in
+            rgb\(*\)|rgba\(*\)) colors+=("\"$tok\"") ;;
+            *deg)               angle="${tok%deg}" ;;
+        esac
+    done
+    if [[ ${#colors[@]} -eq 0 ]]; then return 1; fi
+    if [[ ${#colors[@]} -eq 1 && -z "$angle" ]]; then
+        printf '%s' "${colors[0]}"
+    else
+        printf '{ colors = { %s }, angle = %s }' "$(join ", " "${colors[@]}")" "${angle:-0}"
+    fi
+}
+
+# `hyprctl getoption` gradient ("gradient data: ff89b4fa 0deg") → Lua value.
+current_border_lua() {
+    local data colors=() tok angle=0
+    data=$(hyprctl getoption "general:col.$1" 2>/dev/null | sed -n 's/^gradient data: //p' | head -n1)
+    for tok in $data; do
+        if [[ "$tok" =~ ^[0-9a-fA-F]{8}$ ]]; then colors+=("\"rgba(${tok:2:6}${tok:0:2})\"")
+        elif [[ "$tok" == *deg ]]; then angle="${tok%deg}"; fi
+    done
+    if [[ ${#colors[@]} -eq 0 ]]; then return 1; fi
+    printf '{ colors = { %s }, angle = %s }' "$(join ", " "${colors[@]}")" "$angle"
+}
+
+hypr_eval() {
+    have hyprctl || return 0
+    local out
+    out=$(hyprctl eval "hl.config($1)" 2>&1) || true
+    if [[ "$out" != ok* ]]; then echo "⚠️  Hyprland: $out" >&2; fi
+}
+
+save_orig() {
+    [[ -f "$ORIG_FILE" ]] && return 0
+    local tmp line
+    mkdir -p "$(dirname "$ORIG_FILE")"
+    tmp="$(mktemp "$ORIG_FILE.XXXXXX")"
+    {
+        if have kvantummanager && [[ -f "$HOME/.config/Kvantum/kvantum.kvconfig" ]]; then
+            printf 'kv:theme=%s\n' "$(sed -n 's/^theme=//p' "$HOME/.config/Kvantum/kvantum.kvconfig" | head -n1)"
+        fi
+        if have gsettings; then
+            for key in gtk-theme icon-theme cursor-theme color-scheme; do
+                printf 'gs:%s=%s\n' "$key" "$(gsettings get "$GS_SCHEMA" "$key" 2>/dev/null || true)"
+            done
+        fi
+        if have hyprctl; then
+            line=$(current_border_lua active_border) && printf 'hypr:active_border=%s\n' "$line"
+            line=$(current_border_lua inactive_border) && printf 'hypr:inactive_border=%s\n' "$line"
+            line=$(hyprctl getoption decoration:rounding 2>/dev/null | sed -n 's/^int: //p' | head -n1)
+            [[ -n "$line" ]] && printf 'hypr:rounding=%s\n' "$line"
+        fi
+        true
+    } > "$tmp"
+    mv "$tmp" "$ORIG_FILE"
+}
+
+# Archives are downloaded data: refuse absolute paths and `..` before extracting.
+# The listing is read whole first: piping tar into `grep -q`/`head` would let tar die
+# of SIGPIPE on large archives, and under pipefail that hides an unsafe entry.
+extract_archive() {
+    local archive="$1" dest="$2" listing top
+    if ! listing=$(tar -tzf "$archive"); then
+        echo "⚠️  Skipping unreadable archive: $(basename "$archive")" >&2
+        return 0
+    fi
+    if grep -qE '(^/|(^|/)\.\.(/|$))' <<< "$listing"; then
+        echo "⚠️  Skipping unsafe archive: $(basename "$archive")" >&2
+        return 0
+    fi
+    top=$(sed -n '1s#/.*##p' <<< "$listing")
+    if [[ -n "$top" && -d "$dest/$top" ]]; then return 0; fi
+    mkdir -p "$dest"
+    tar -xzf "$archive" -C "$dest" --no-same-owner
+}
+
+# A theme name is only applied when it is installed (user or system dir); a
+# skipped or failed archive must not leave GTK pointing at a missing theme.
+installed_in() {
+    local sub="$1" name="$2"
+    [[ -n "$name" && ( -d "$DATA_DIR/$sub/$name" || -d "/usr/share/$sub/$name" ) ]]
+}
+
+apply_gtk() {
+    local dir="$1" archive gtk icon cursor scheme
+    shopt -s nullglob
+    for archive in "$dir"/Source/Gtk_*.tar.gz; do extract_archive "$archive" "$DATA_DIR/themes"; done
+    for archive in "$dir"/Source/Icon_*.tar.gz "$dir"/Source/Cursor_*.tar.gz; do
+        extract_archive "$archive" "$DATA_DIR/icons"
+    done
+    shopt -u nullglob
+    have gsettings || return 0
+    gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
+    cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
+    installed_in themes "$gtk" && gsettings set "$GS_SCHEMA" gtk-theme "$gtk"
+    installed_in icons "$icon" && gsettings set "$GS_SCHEMA" icon-theme "$icon"
+    installed_in icons "$cursor" && gsettings set "$GS_SCHEMA" cursor-theme "$cursor"
+    [[ -n "$scheme" ]] && gsettings set "$GS_SCHEMA" color-scheme "$scheme"
+    return 0
+}
+
+apply_hypr() {
+    local dir="$1" value parts=()
+    if value=$(border_to_lua "$(hypr_border "$dir" active_border)"); then parts+=("active_border = $value"); fi
+    if value=$(border_to_lua "$(hypr_border "$dir" inactive_border)"); then parts+=("inactive_border = $value"); fi
+    if [[ ${#parts[@]} -gt 0 ]]; then
+        hypr_eval "{ general = { col = { $(join ", " "${parts[@]}") } } }"
+    fi
+    value=$(hypr_rounding "$dir")
+    [[ -n "$value" ]] && hypr_eval "{ decoration = { rounding = $value } }"
+    return 0
+}
+
+# HyDE ships the Kvantum theme as kvantum/kvantum.theme (svg) + kvconfig.theme, each with a
+# one-line target header. Installed as "qs-<theme>" so it never clashes with a system theme.
+apply_kvantum() {
+    local dir="$1" name kv_dir
+    [[ -f "$dir/kvantum/kvantum.theme" && -f "$dir/kvantum/kvconfig.theme" ]] || return 0
+    have kvantummanager || { echo "ℹ️  Kvantum not installed; Qt theme skipped" >&2; return 0; }
+    name="qs-$(basename "$dir")"
+    kv_dir="$HOME/.config/Kvantum/$name"
+    mkdir -p "$kv_dir"
+    sed '1{/^\$HOME\//d}' "$dir/kvantum/kvantum.theme" > "$kv_dir/$name.svg"
+    sed '1{/^\$HOME\//d}' "$dir/kvantum/kvconfig.theme" > "$kv_dir/$name.kvconfig"
+    kvantummanager --set "$name" > /dev/null 2>&1 || echo "⚠️  kvantummanager could not select $name" >&2
+}
+
+kitty_reload() { if have pkill; then pkill -USR1 -x kitty || true; fi; }
+
+# The theme lives in its own include, so kitty.conf only gains one include line.
+apply_kitty() {
+    local dir="$1"
+    [[ -f "$dir/kitty.theme" && -f "$KITTY_DIR/kitty.conf" ]] || return 0
+    # Line 1 may be HyDE's "<target>|<command>" header; then drop comments/blanks.
+    sed '1{/|/d}' "$dir/kitty.theme" | grep -vE '^[[:space:]]*(#|$)' > "$KITTY_THEME.tmp" || true
+    mv "$KITTY_THEME.tmp" "$KITTY_THEME"
+    if ! grep -qxF "include qs-theme.conf" "$KITTY_DIR/kitty.conf"; then
+        printf '\n%s\ninclude qs-theme.conf\n' "$KITTY_MARK" >> "$KITTY_DIR/kitty.conf"
+    fi
+    kitty_reload
+}
+
+cmd_apply() {
+    local dir="$1"
+    if [[ ! -f "$dir/hypr.theme" && ! -f "$dir/kitty.theme" ]]; then
+        echo "❌ Not a HyDE theme directory: $dir" >&2
+        return 1
+    fi
+    save_orig
+    apply_gtk "$dir"
+    apply_hypr "$dir"
+    apply_kitty "$dir"
+    apply_kvantum "$dir"
+    echo "✅ Desktop theme applied: $(basename "$dir")"
+}
+
+cmd_restore() {
+    if [[ -f "$KITTY_THEME" ]]; then
+        printf '%s\n' "# empty: no HyDE theme active (kitty.conf colors apply)" > "$KITTY_THEME"
+        kitty_reload
+    fi
+    [[ -f "$ORIG_FILE" ]] || { echo "Nothing to restore"; return 0; }
+    local key value
+    while IFS='=' read -r key value; do
+        case "$key" in
+            gs:*)    if have gsettings && [[ -n "$value" ]]; then
+                         # gsettings get quotes strings ('Name'); set takes the bare value.
+                         value="${value#\'}"; gsettings set "$GS_SCHEMA" "${key#gs:}" "${value%\'}"
+                     fi ;;
+            kv:theme) if have kvantummanager && [[ -n "$value" ]]; then
+                          kvantummanager --set "$value" > /dev/null 2>&1 || true
+                      fi ;;
+            hypr:rounding) hypr_eval "{ decoration = { rounding = $value } }" ;;
+            hypr:*)  hypr_eval "{ general = { col = { ${key#hypr:} = $value } } }" ;;
+        esac
+    done < "$ORIG_FILE"
+    rm -f "$ORIG_FILE"
+    echo "✅ Desktop settings restored"
+}
+
+case "${1:-}" in
+    apply)   [[ $# -eq 2 ]] || { usage; exit 2; }; cmd_apply "$2" ;;
+    restore) [[ $# -eq 1 ]] || { usage; exit 2; }; cmd_restore ;;
+    -h|--help) usage; exit 0 ;;
+    *)       usage; exit 2 ;;
+esac

@@ -225,6 +225,12 @@ if [[ "${1:-}" == "--restore" ]]; then
     if [[ -n "$ref" ]]; then
         regenerate_theme "$ref"
     fi
+    # Los bordes/rounding de Hyprland de un tema HyDE son runtime (hyprctl eval):
+    # se reaplican en cada arranque. Best-effort, como el resto del restore.
+    src=$(theme_source)
+    if [[ "$src" == hyde:* ]] && dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}" 2> /dev/null); then
+        bash "$QS_DIR/scripts/desktop-theme.sh" apply "$dir" || true
+    fi
     exit 0
 fi
 

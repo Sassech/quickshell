@@ -2,6 +2,8 @@
 # theme-set.sh — choose where the shell palette comes from and regenerate Theme.qml + hyprlock.conf.
 # The choice is persisted in config/theme-source (`matugen` or `hyde:<theme>`) and honored by
 # wallpaper-set.sh, so a wallpaper change keeps a HyDE palette. See docs/HYDE-PORT.md §3.
+# A HyDE theme is also applied to kitty, Hyprland borders and GTK/icons (desktop-theme.sh);
+# going back to matugen restores those settings. That step never undoes the palette change.
 #
 # Usage: theme-set.sh matugen | hyde <theme> | current
 #   <theme> is the hyde-themes branch name, e.g. Catppuccin-Mocha; it is fetched when missing.
@@ -12,6 +14,7 @@ QS_DIR="$HOME/.config/quickshell"
 SOURCE_FILE="$QS_DIR/config/theme-source"
 HYDE_SCRIPT="$QS_DIR/scripts/hyde-theme.sh"
 WALLPAPER_SCRIPT="$QS_DIR/scripts/wallpaper-set.sh"
+DESKTOP_SCRIPT="$QS_DIR/scripts/desktop-theme.sh"
 
 usage() {
     echo "Usage: $0 matugen | hyde <theme> | current" >&2
@@ -48,6 +51,16 @@ apply_source() {
         return 1
     fi
     echo "✅ Theme source: $new"
+    sync_desktop "$new"
+}
+
+sync_desktop() {
+    local src="$1" dir
+    if [[ "$src" == hyde:* ]] && dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}" 2> /dev/null); then
+        bash "$DESKTOP_SCRIPT" apply "$dir" || echo "⚠️  Desktop theme not fully applied" >&2
+    else
+        bash "$DESKTOP_SCRIPT" restore || echo "⚠️  Desktop settings not fully restored" >&2
+    fi
 }
 
 cmd_hyde() {
