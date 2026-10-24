@@ -13,7 +13,8 @@
 # Spawned by the CC Lock button via the shared runCmd flow:
 #   ["bash", Paths.scripts + "/lock-session.sh"]
 #
-# Exit 0 if any instance accepted the lock call, nonzero otherwise.
+# Exit 0 if any instance accepted the lock call; otherwise exit 1 with a critical
+# notification (also when the PAM service file is missing: then it never locks).
 
 set -uo pipefail
 
@@ -40,6 +41,20 @@ fan_out_lock() {
     return 1
 }
 
+# The lock key has no fallback: a failure must be visible, not silent.
+fail() {
+    echo "lock-session.sh: $1" >&2
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -u critical "Lock screen" "$1" >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
+
+# Without its PAM service the locker can never unlock (there is no other way out),
+# so refuse to lock at all. install.sh writes the file.
+PAM_SERVICE_FILE="${PAM_SERVICE_FILE:-/etc/pam.d/quickshell-lock}"
+[ -f "$PAM_SERVICE_FILE" ] || fail "missing $PAM_SERVICE_FILE (run install.sh); session not locked"
+
 # Fast path: lockscreen already running.
 if fan_out_lock; then
     exit 0
@@ -60,5 +75,4 @@ for _ in $(seq 1 25); do
     fi
 done
 
-echo "lock-session.sh: no quickshell instance accepted 'lock'" >&2
-exit 1
+fail "no quickshell instance accepted 'lock'; session not locked"

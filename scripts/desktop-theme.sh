@@ -169,7 +169,8 @@ apply_gtk() {
     gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
     cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
     # Re-applied at every login: skip reading the archives once the named themes exist.
-    if ! { installed_in themes "$gtk" && { [[ -z "$icon" ]] || installed_in icons "$icon"; }; }; then
+    if ! { installed_in themes "$gtk" && { [[ -z "$icon" ]] || installed_in icons "$icon"; } \
+           && { [[ -z "$cursor" ]] || installed_in icons "$cursor"; }; }; then
         extract_sources "$dir"
     fi
     have gsettings || return 0
