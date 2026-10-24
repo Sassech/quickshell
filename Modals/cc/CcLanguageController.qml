@@ -159,12 +159,28 @@ QtObject {
     }
 
     // Proceso: aplicar locale via localectl
+    // No shell: the value is one argv entry. Failures (e.g. polkit denied) are
+    // shown as a notification instead of being discarded.
     property var _langSetLocaleProc: Process {
         id: langSetLocaleProc
-        command: ["sh", "-c", ""]
+        command: ["localectl", "set-locale", ""]
+        stderr: StdioCollector { id: langSetLocaleErr }
         // qmllint disable signal-handler-parameters
-        onExited: langLocaleProc.running = true
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode !== 0) {
+                langLocaleErrNotify.command = ["notify-send", "-u", "normal", "-i", "dialog-warning",
+                    "No se pudo cambiar el idioma",
+                    langSetLocaleErr.text.trim() || ("localectl error " + exitCode)]
+                langLocaleErrNotify.running = true
+            }
+            langLocaleProc.running = true
+        }
         // qmllint enable signal-handler-parameters
+    }
+
+    property var _langLocaleErrNotify: Process {
+        id: langLocaleErrNotify
+        command: ["notify-send"]
     }
 
     function langRefresh() {
@@ -180,13 +196,10 @@ QtObject {
     }
 
     function _applyLayout(code) {
-        // Códigos de `localectl list-x11-keymap-layouts`: [a-z0-9_+-]. El saneo evita
-        // inyección Lua al interpolar en el string de eval (Process array no usa shell,
-        // pero el string SÍ lo interpreta Lua dentro del compositor).
-        const safe = String(code).replace(/[^A-Za-z0-9_+-]/g, "")
-        if (!safe) return
-        langSetProc.command = ["hyprctl", "eval",
-            "hl.config({ input = { kb_layout = \"" + safe + "\" } })"]
+        // kb-layout.sh switches to a configured layout or adds a new one first,
+        // keeping the rest of input:kb_layout (a bare eval replaced the whole list).
+        // It rejects codes outside [A-Za-z0-9_+-] before anything reaches Lua.
+        langSetProc.command = ["bash", Paths.scripts + "/kb-layout.sh", "set", String(code)]
         langSetProc.running = true
     }
 
@@ -200,8 +213,7 @@ QtObject {
     }
 
     function setLocale(value) {
-        langSetLocaleProc.command = ["sh", "-c",
-            "localectl set-locale LANG=" + value + " 2>/dev/null"]
+        langSetLocaleProc.command = ["localectl", "set-locale", "LANG=" + value]
         if (!langSetLocaleProc.running) langSetLocaleProc.running = true
         root._langLocale = value
     }
