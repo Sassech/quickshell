@@ -16,8 +16,13 @@ check() {
 BIN="$WORK/bin" LOG="$WORK/calls.log"
 mkdir -p "$BIN"
 # Fedora 44 ships the wallpaper daemon as awww (swww is obsoleted by it).
-printf '#!/usr/bin/env bash\necho "awww $*" >> "$CALL_LOG"\n' > "$BIN/awww"
-printf '#!/usr/bin/env bash\necho "awww-daemon $*" >> "$CALL_LOG"\n' > "$BIN/awww-daemon"
+# `query` only succeeds once the daemon stub ran, so the script's readiness wait orders the log.
+cat > "$BIN/awww" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == query ]] && { [[ -f "$CALL_LOG.daemon" ]]; exit; }
+echo "awww $*" >> "$CALL_LOG"
+EOF
+printf '#!/usr/bin/env bash\necho "awww-daemon $*" >> "$CALL_LOG"; touch "$CALL_LOG.daemon"\n' > "$BIN/awww-daemon"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$BIN/pgrep"
 cat > "$BIN/hyprctl" <<'EOF'
 #!/usr/bin/env bash
@@ -36,13 +41,13 @@ printf 'png' > "$WP"
 
 echo "wallpaper-set.sh"
 
-: > "$LOG"
+: > "$LOG"; rm -f "$LOG.daemon"
 bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2>&1
 check "setting an image exits 0" test $? -eq 0
 check "starts the awww daemon" grep -q "^awww-daemon" "$LOG"
 check "sends the image to awww" grep -q "^awww img $WP -o eDP-1" "$LOG"
 
-: > "$LOG"
+: > "$LOG"; rm -f "$LOG.daemon"
 bash "$QS/scripts/wallpaper-set.sh" --restore > /dev/null 2>&1
 check "restore exits 0" test $? -eq 0
 check "restore sends the saved image to awww" grep -q "^awww img $WP -o eDP-1 --transition-type none" "$LOG"
