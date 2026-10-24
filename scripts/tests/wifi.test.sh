@@ -28,7 +28,10 @@ esac
 exit 0
 EOF
 printf '#!/usr/bin/env bash\necho "wl-copy $*" >> "$CALL_LOG"; sed "s/^/clip< /" >> "$CALL_LOG"\n' > "$BIN/wl-copy"
-chmod +x "$BIN"/*
+mkdir -p "$WORK/nopsk" "$WORK/badclip"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/nopsk/nmcli"
+printf '#!/usr/bin/env bash\ncat > /dev/null; exit 3\n' > "$WORK/badclip/wl-copy"
+chmod +x "$BIN"/* "$WORK/nopsk/nmcli" "$WORK/badclip/wl-copy"
 export PATH="$BIN:$PATH" CALL_LOG="$LOG"
 
 echo "wifi.sh"
@@ -69,6 +72,12 @@ bash "$SCRIPT" copy "$EVIL" > /dev/null 2>&1
 check "copy exits 0" test $? -eq 0
 check "copy pipes the password into wl-copy" grep -qx "clip< s3cret" "$LOG"
 check "copy keeps the password out of argv" bash -c '! grep "^wl-copy" "$1" | grep -q s3cret' _ "$LOG"
+
+# The panel shows the first stdout line: keep the baseline Spanish text and report wl-copy failures as such.
+out="$(PATH="$WORK/nopsk:$PATH" bash "$SCRIPT" copy Home)"
+check "a missing saved password keeps the baseline message" test "$out" = "No se encontró la contraseña"
+out="$(PATH="$WORK/badclip:$PATH" bash "$SCRIPT" copy Home)"
+check "a failing wl-copy is reported as a clipboard error" test "$out" = "wl-copy error 3"
 
 out="$(bash "$SCRIPT" psk Home)"
 check "psk prints the saved password" test "$out" = "s3cret"

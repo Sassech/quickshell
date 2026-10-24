@@ -66,8 +66,9 @@ case "${1:-}" in
     copy)
         [[ -n "${2:-}" ]] || fail "Usage: wifi.sh copy <ssid>"
         pass=$(saved_psk "$2")
-        [[ -n "$pass" ]] || fail "No saved password for $2"
-        printf '%s' "$pass" | wl-copy
+        # Same texts the panel showed before (its UI is Spanish).
+        [[ -n "$pass" ]] || fail "No se encontró la contraseña"
+        printf '%s' "$pass" | wl-copy || fail "wl-copy error $?"
         ;;
     *) echo "Usage: wifi.sh connect|psk|copy <ssid>" >&2; exit 2 ;;
 esac
