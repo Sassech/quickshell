@@ -106,6 +106,21 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 1.2 PAM service for the native lockscreen (lockscreen/shell.qml uses
+#     PamContext config "quickshell-lock"); same stack as hyprlock: login auth.
+# ─────────────────────────────────────────────────────────────────────────────
+echo ""
+echo "▶ Configurando PAM del lockscreen (quickshell-lock)..."
+cat > /etc/pam.d/quickshell-lock <<'EOF'
+# PAM configuration file for the quickshell lockscreen
+# the 'login' configuration file (see /etc/pam.d/login)
+
+auth        include     login
+EOF
+chmod 644 /etc/pam.d/quickshell-lock
+ok "PAM instalado: /etc/pam.d/quickshell-lock"
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 1.5 Backlight permissions — allow user to write brightness without root
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""

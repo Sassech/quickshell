@@ -7,8 +7,10 @@ import Quickshell.Wayland
 import Quickshell.Services.Pam
 
 // lockscreen — separate config owning WlSessionLock (qylock pattern).
-// Runs via `qs -p lockscreen`; main shell.qml is untouched. Pre-gate hyprlock
-// stays primary: this config idles unlocked until `qs ipc call lock lock`.
+// Runs via `qs -p lockscreen` (started at login; scripts/lock-session.sh locks
+// it and starts it if needed); main shell.qml is untouched. It idles unlocked
+// until `qs ipc call lock lock`. PAM service: /etc/pam.d/quickshell-lock
+// (written by install.sh).
 // Auth uses PamContext with the real 0.3.1 API (config + start()/respond() +
 // completed(PamResult)); there is no service/tryUnlock/onUnlocked API.
 ShellRoot {
@@ -72,8 +74,8 @@ ShellRoot {
         }
     }
 
-    // IPC contract: `qs ipc call lock <lock|unlock|isLocked>`.
-    // unlock() bypasses PAM — recovery/test path only, never bound to keys.
+    // IPC contract: `qs ipc call lock <lock|isLocked>`. There is deliberately
+    // no unlock: only a successful PAM conversation releases the session.
     IpcHandler {
         target: "lock"
 
@@ -82,11 +84,6 @@ ShellRoot {
                 return
             lockCtx.clear()
             sessionLock.locked = true
-        }
-
-        function unlock(): void {
-            if (sessionLock.locked)
-                sessionLock.locked = false
         }
 
         function isLocked(): bool {
