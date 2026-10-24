@@ -643,7 +643,9 @@ ShellRoot {
         }
     }
 
-    // HISTORIAL DE NOTIFICACIONES
+    // HISTORIAL DE NOTIFICACIONES (capped: the oldest entries and their
+    // notification objects are dropped so a long session does not grow without bound)
+    readonly property int _notifHistoryMax: 50
     ListModel {
         id: notifHistory
     }
@@ -664,7 +666,6 @@ ShellRoot {
             console.log("[notif-icon]", JSON.stringify({ app: notification.appName ?? "", icon: icon ?? "", appIcon: notification.appIcon ?? "", image: notification.image ?? "" }))
             const urgent   = notification.urgency === NotificationUrgency.Critical
             const category = root.classifyExternalNotification(notification, urgent)
-            console.log("[notif] insert", notification.summary, notification.body)
 
             // Historial siempre
             notifHistory.insert(0, {
@@ -674,6 +675,11 @@ ShellRoot {
                 notifIcon:    icon                 ?? "",
                 notifUrgent:  urgent
             })
+            while (notifHistory.count > root._notifHistoryMax)
+                notifHistory.remove(notifHistory.count - 1)
+            const tracked = notifServer.trackedNotifications.values
+            for (let i = 0; i < tracked.length - root._notifHistoryMax; i++)
+                tracked[i].expire()
 
             const mode = urgent ? "popup" : root.getCategoryMode(category, "popup")
             if (mode !== "popup") return
