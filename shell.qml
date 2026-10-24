@@ -976,6 +976,13 @@ ShellRoot {
         batteryNotifyProc.running = true
     }
 
+    // NIGHT LIGHT: bring back the saved choice once per start (a no-op if already running).
+    Process {
+        running: true
+        command: ["bash", Paths.scripts + "/nightlight.sh", "restore"]
+        stderr: SplitParser { onRead: line => console.warn("nightlight:", line) }
+    }
+
     Process {
         id: batteryNotifyProc
         running: false

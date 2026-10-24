@@ -77,6 +77,7 @@ LOG_FILE="${LOG_FILE:-/tmp/quickshell-install.log}"
 # ── Packages where binary name == dnf package name ────────────────────────────
 # awww=wallpaper daemon (Fedora 44 name of swww), matugen=Material You colors, cava=audio visualizer,
 # grim/slurp=screenshot, brightnessctl=backlight, hypridle=idle lock/suspend chain,
+# hyprsunset=night light (scripts/nightlight.sh),
 # curl=HTTP client, kitty=terminal, jq=JSON parsing in helper scripts
 SIMPLE_PKGS=(
   awww
@@ -88,6 +89,7 @@ SIMPLE_PKGS=(
   slurp
   brightnessctl
   hypridle
+  hyprsunset
   curl
   jq
   kitty

@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "../../Components"
 
-// Sliders: volumen master, micrófono, brillo
+// Sliders: volumen master, micrófono, brillo (el icono de brillo alterna la luz nocturna)
 Column {
     id: root
     spacing: 0
@@ -13,12 +13,15 @@ Column {
     required property real micVolume
     required property bool micMuted
     required property int  brightness
+    required property bool   nightLightOn
+    required property string nightLightError
 
     signal setMasterVolume(real v)
     signal toggleMasterMute()
     signal setMicVol(real v)
     signal toggleMicMute()
     signal setBrightness(int v)
+    signal toggleNightLight()
 
     // Slider volumen master
     CcSlider {
@@ -53,8 +56,14 @@ Column {
         value:     root.brightness
         minValue:  1
         maxValue:  100
-        icon:      IconHelpers.brightIcon(root.brightness)
-        label:     root.brightness + "%"
-        onSetValue: v => root.setBrightness(Math.round(v))
+        icon:       root.nightLightOn ? "󰖔" : IconHelpers.brightIcon(root.brightness)
+        iconButton: true
+        label: {
+            if (root.nightLightError) return "Night light failed"
+            return root.brightness + "%" + (root.nightLightOn ? " · Night" : "")
+        }
+        labelColor: root.nightLightError ? Theme.error : Theme.muted1
+        onSetValue:    v => root.setBrightness(Math.round(v))
+        onIconClicked: root.toggleNightLight()
     }
 }
