@@ -9,6 +9,9 @@
 #   restore  Puts back the settings saved by the first apply (used when returning to matugen).
 #   Exit 2 = usage error. A missing tool (gsettings, hyprctl, kitty) only skips that part.
 set -euo pipefail
+# Byte-wise matching: in UTF-8 locales [0-9a-f] also matches non-ASCII digits and letters,
+# and these patterns gate what is evaluated as Lua or read as kitty config.
+export LC_ALL=C
 
 QS_DIR="$HOME/.config/quickshell"
 ORIG_FILE="$QS_DIR/config/desktop-theme.orig"
@@ -127,7 +130,7 @@ save_orig() {
             line=$(current_border_lua active_border) && printf 'hypr:active_border=%s\n' "$line"
             line=$(current_border_lua inactive_border) && printf 'hypr:inactive_border=%s\n' "$line"
             line=$(hyprctl getoption decoration:rounding 2>/dev/null | sed -n 's/^int: //p' | head -n1)
-            [[ -n "$line" ]] && printf 'hypr:rounding=%s\n' "$line"
+            if [[ "$line" =~ ^[0-9]{1,3}$ ]]; then printf 'hypr:rounding=%s\n' "$line"; fi
         fi
         true
     } > "$tmp"
@@ -220,9 +223,11 @@ kitty_reload() { if have pkill; then pkill -USR1 -x kitty || true; fi; }
 apply_kitty() {
     local dir="$1"
     [[ -f "$dir/kitty.theme" && -f "$KITTY_DIR/kitty.conf" ]] || return 0
-    # Only `<color option> #hex` lines: kitty.theme is downloaded data and the include is
-    # read as kitty config, so options like `shell` or `include` must never get through.
-    grep -E '^[[:space:]]*[a-z0-9_]+[[:space:]]+(#[0-9a-fA-F]{3,8}|none)[[:space:]]*$' "$dir/kitty.theme" \
+    # Only color options with a `#hex`/`none` value: kitty.theme is downloaded data and the
+    # include is read as kitty config, so options like `shell` or `include` must never get through.
+    local names='color[0-9]{1,3}|cursor|[a-z0-9_]*(foreground|background|_color)'
+    tr -d '\r' < "$dir/kitty.theme" \
+        | grep -E "^[[:space:]]*($names)[[:space:]]+(#[0-9a-fA-F]{3,8}|none)[[:space:]]*\$" \
         | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' > "$KITTY_THEME.tmp" || true
     mv "$KITTY_THEME.tmp" "$KITTY_THEME"
     if ! grep -qxF "include qs-theme.conf" "$KITTY_DIR/kitty.conf"; then

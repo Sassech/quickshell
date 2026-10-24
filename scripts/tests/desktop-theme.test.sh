@@ -245,4 +245,21 @@ check "a failed path lookup does not restore the desktop" bash -c '! grep -q "de
 bash "$QS/theme-set.sh" matugen > /dev/null 2>&1
 check "matugen still restores the desktop" grep -qx "desktop restore" "$LOG"
 
+# ── Non-ASCII digits and non-color kitty options (verifier findings) ──────────
+export HOME="$WORK/home7"
+mkdir -p "$HOME/.config/kitty"
+printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
+UNI="$WORK/Uni"
+mkdir -p "$UNI"
+printf 'general {\n    col.active_border = rgba(٠١٢٣٤٥٦٧) ٤٥deg\n    col.inactive_border = rgba(11223344) 45deg\n}\n' > "$UNI/hypr.theme"
+printf 'include #fff\n  shell none\nglobinclude #123\r\nlisten_on none\ncolor4 #00ff00\r\nselection_background #222222\ntab_bar_background none\n' > "$UNI/kitty.theme"
+: > "$LOG"
+LC_ALL=es_MX.UTF-8 bash "$SCRIPT" apply "$UNI" > /dev/null 2>&1
+check "non-ASCII digits never reach the evaluated Lua" bash -c '! LC_ALL=C grep -qP "[^\x00-\x7F]" "$1"' _ "$LOG"
+check "a valid border next to them still applies" grep -qF 'inactive_border = { colors = { "rgba(11223344)" }, angle = 45 }' "$LOG"
+check "kitty keeps color options" grep -qx "color4 #00ff00" "$HOME/.config/kitty/qs-theme.conf"
+check "kitty keeps *_background options" grep -qx "selection_background #222222" "$HOME/.config/kitty/qs-theme.conf"
+check "kitty keeps none for color options" grep -qx "tab_bar_background none" "$HOME/.config/kitty/qs-theme.conf"
+check "kitty drops include/shell/globinclude/listen_on" bash -c '! grep -qE "^(include|shell|globinclude|listen_on)" "$1"' _ "$HOME/.config/kitty/qs-theme.conf"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
