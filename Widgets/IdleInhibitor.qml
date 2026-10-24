@@ -21,7 +21,9 @@ Rectangle {
     // Media only inhibits while it plays; only the manual toggle is persisted.
     property bool manualInhibit: false
     property bool mediaPlaying: false
-    readonly property bool inhibiting: manualInhibit || mediaPlaying
+    // A click while media inhibits turns it off until playback stops.
+    property bool mediaSuppressed: false
+    readonly property bool inhibiting: manualInhibit || (mediaPlaying && !mediaSuppressed)
     property string idleTime: "--"
     property real _idleStartMs: 0
 
@@ -107,6 +109,7 @@ Rectangle {
             }
         }
         root.mediaPlaying = playing
+        if (!playing) root.mediaSuppressed = false
     }
 
     // onValuesChanged cubre inserción/remoción de players.
@@ -175,13 +178,13 @@ Rectangle {
         cursorShape:  Qt.PointingHandCursor
 
         onClicked: {
-            root.manualInhibit = !root.manualInhibit
+            const turnOn = !root.inhibiting
+            root.manualInhibit = turnOn
+            root.mediaSuppressed = !turnOn && root.mediaPlaying
             root.saveState({ manual: root.manualInhibit })
 
-            if (root.manualInhibit) {
+            if (turnOn) {
                 root.sendNotif("normal", "☕ Idle bloqueado", "La pantalla no se apagará automáticamente");
-            } else if (root.mediaPlaying) {
-                root.sendNotif("normal", "Idle manual desactivado", "Sigue bloqueado mientras se reproduce contenido");
             } else {
                 root.sendNotif("normal", "Idle restaurado", "El sistema volverá al comportamiento normal");
             }
