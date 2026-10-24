@@ -29,7 +29,9 @@ warn() { echo "⚠️  $*" >&2; }
 
 # A failing setting is reported and skipped; it never stops the remaining steps.
 gs_set() {
-    gsettings set "$GS_SCHEMA" "$1" "$2" 2> /dev/null || warn "gsettings could not set $1 to $2"
+    gsettings set "$GS_SCHEMA" "$1" "$2" 2> /dev/null && return 0
+    warn "gsettings could not set $1 to $2"
+    return 1
 }
 
 # join SEP ITEM... (IFS only joins on one character)
@@ -67,13 +69,13 @@ hypr_rounding() {
 }
 
 # hyprlang gradient ("rgba(..) rgba(..) 45deg") → Lua value for hl.config.
+# The theme is downloaded data and the result is evaluated as Lua: only strict hex colors
+# and integer angles pass; anything else is dropped.
 border_to_lua() {
     local colors=() angle="" tok
     for tok in $1; do
-        case "$tok" in
-            rgb\(*\)|rgba\(*\)) colors+=("\"$tok\"") ;;
-            *deg)               angle="${tok%deg}" ;;
-        esac
+        if [[ "$tok" =~ ^(rgba\([0-9a-fA-F]{8}\)|rgb\([0-9a-fA-F]{6}\))$ ]]; then colors+=("\"$tok\"")
+        elif [[ "$tok" =~ ^([0-9]{1,3})deg$ ]]; then angle="${BASH_REMATCH[1]}"; fi
     done
     if [[ ${#colors[@]} -eq 0 ]]; then return 1; fi
     if [[ ${#colors[@]} -eq 1 && -z "$angle" ]]; then
@@ -89,7 +91,7 @@ current_border_lua() {
     data=$(hyprctl getoption "general:col.$1" 2>/dev/null | sed -n 's/^gradient data: //p' | head -n1)
     for tok in $data; do
         if [[ "$tok" =~ ^[0-9a-fA-F]{8}$ ]]; then colors+=("\"rgba(${tok:2:6}${tok:0:2})\"")
-        elif [[ "$tok" == *deg ]]; then angle="${tok%deg}"; fi
+        elif [[ "$tok" =~ ^([0-9]{1,3})deg$ ]]; then angle="${BASH_REMATCH[1]}"; fi
     done
     if [[ ${#colors[@]} -eq 0 ]]; then return 1; fi
     printf '{ colors = { %s }, angle = %s }' "$(join ", " "${colors[@]}")" "$angle"
@@ -99,7 +101,7 @@ hypr_eval() {
     have hyprctl || return 0
     local out
     out=$(hyprctl eval "hl.config($1)" 2>&1) || true
-    if [[ "$out" != ok* ]]; then echo "⚠️  Hyprland: $out" >&2; fi
+    if [[ "$out" != ok* ]]; then warn "Hyprland: $out"; return 1; fi
 }
 
 save_orig() {
@@ -108,9 +110,13 @@ save_orig() {
     mkdir -p "$(dirname "$ORIG_FILE")"
     tmp="$(mktemp "$ORIG_FILE.XXXXXX")"
     {
-        # Empty value = no kvantum.kvconfig yet; restore then removes the one apply created.
+        # kv:absent = no kvantum.kvconfig yet, so restore removes the one apply creates.
         if have kvantummanager; then
-            printf 'kv:theme=%s\n' "$(sed -n 's/^theme=//p' "$KV_CONFIG" 2>/dev/null | head -n1)"
+            if [[ -f "$KV_CONFIG" ]]; then
+                printf 'kv:theme=%s\n' "$(sed -n 's/^theme=//p' "$KV_CONFIG" | head -n1)"
+            else
+                printf 'kv:absent=\n'
+            fi
         fi
         if have gsettings; then
             for key in gtk-theme icon-theme cursor-theme color-scheme; do
@@ -157,20 +163,29 @@ installed_in() {
 
 apply_gtk() {
     local dir="$1" archive gtk icon cursor scheme
+    gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
+    cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
+    # Re-applied at every login: skip reading the archives once the named themes exist.
+    if ! { installed_in themes "$gtk" && { [[ -z "$icon" ]] || installed_in icons "$icon"; }; }; then
+        extract_sources "$dir"
+    fi
+    have gsettings || return 0
+    # gs_set already warns; a failed key never stops the next ones.
+    if installed_in themes "$gtk"; then gs_set gtk-theme "$gtk" || true; fi
+    if installed_in icons "$icon"; then gs_set icon-theme "$icon" || true; fi
+    if installed_in icons "$cursor"; then gs_set cursor-theme "$cursor" || true; fi
+    if [[ -n "$scheme" ]]; then gs_set color-scheme "$scheme" || true; fi
+    return 0
+}
+
+extract_sources() {
+    local dir="$1" archive
     shopt -s nullglob
     for archive in "$dir"/Source/Gtk_*.tar.gz; do extract_archive "$archive" "$DATA_DIR/themes"; done
     for archive in "$dir"/Source/Icon_*.tar.gz "$dir"/Source/Cursor_*.tar.gz; do
         extract_archive "$archive" "$DATA_DIR/icons"
     done
     shopt -u nullglob
-    have gsettings || return 0
-    gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
-    cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
-    if installed_in themes "$gtk"; then gs_set gtk-theme "$gtk"; fi
-    if installed_in icons "$icon"; then gs_set icon-theme "$icon"; fi
-    if installed_in icons "$cursor"; then gs_set cursor-theme "$cursor"; fi
-    if [[ -n "$scheme" ]]; then gs_set color-scheme "$scheme"; fi
-    return 0
 }
 
 apply_hypr() {
@@ -178,10 +193,10 @@ apply_hypr() {
     if value=$(border_to_lua "$(hypr_border "$dir" active_border)"); then parts+=("active_border = $value"); fi
     if value=$(border_to_lua "$(hypr_border "$dir" inactive_border)"); then parts+=("inactive_border = $value"); fi
     if [[ ${#parts[@]} -gt 0 ]]; then
-        hypr_eval "{ general = { col = { $(join ", " "${parts[@]}") } } }"
+        hypr_eval "{ general = { col = { $(join ", " "${parts[@]}") } } }" || true
     fi
     value=$(hypr_rounding "$dir")
-    [[ -n "$value" ]] && hypr_eval "{ decoration = { rounding = $value } }"
+    if [[ -n "$value" ]]; then hypr_eval "{ decoration = { rounding = $value } }" || true; fi
     return 0
 }
 
@@ -205,8 +220,10 @@ kitty_reload() { if have pkill; then pkill -USR1 -x kitty || true; fi; }
 apply_kitty() {
     local dir="$1"
     [[ -f "$dir/kitty.theme" && -f "$KITTY_DIR/kitty.conf" ]] || return 0
-    # Line 1 may be HyDE's "<target>|<command>" header; then drop comments/blanks.
-    sed '1{/|/d}' "$dir/kitty.theme" | grep -vE '^[[:space:]]*(#|$)' > "$KITTY_THEME.tmp" || true
+    # Only `<color option> #hex` lines: kitty.theme is downloaded data and the include is
+    # read as kitty config, so options like `shell` or `include` must never get through.
+    grep -E '^[[:space:]]*[a-z0-9_]+[[:space:]]+(#[0-9a-fA-F]{3,8}|none)[[:space:]]*$' "$dir/kitty.theme" \
+        | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' > "$KITTY_THEME.tmp" || true
     mv "$KITTY_THEME.tmp" "$KITTY_THEME"
     if ! grep -qxF "include qs-theme.conf" "$KITTY_DIR/kitty.conf"; then
         printf '\n%s\ninclude qs-theme.conf\n' "$KITTY_MARK" >> "$KITTY_DIR/kitty.conf" \
@@ -236,21 +253,27 @@ cmd_restore() {
     fi
     # Nothing was applied before (matugen users who never picked a HyDE theme): stay quiet.
     [[ -f "$ORIG_FILE" ]] || return 0
-    local key value
+    local key value failed=0
     while IFS='=' read -r key value; do
         case "$key" in
             gs:*)    if have gsettings && [[ -n "$value" ]]; then
                          # gsettings get quotes strings ('Name'); set takes the bare value.
-                         value="${value#\'}"; gs_set "${key#gs:}" "${value%\'}"
+                         value="${value#\'}"; gs_set "${key#gs:}" "${value%\'}" || failed=1
                      fi ;;
-            kv:theme) if [[ -z "$value" ]]; then rm -f "$KV_CONFIG"
-                      elif have kvantummanager; then
-                          kvantummanager --set "$value" > /dev/null 2>&1 || warn "kvantummanager could not select $value"
+            kv:absent) rm -f "$KV_CONFIG" ;;
+            kv:theme) if [[ -n "$value" ]] && have kvantummanager; then
+                          kvantummanager --set "$value" > /dev/null 2>&1 \
+                              || { warn "kvantummanager could not select $value"; failed=1; }
                       fi ;;
-            hypr:rounding) hypr_eval "{ decoration = { rounding = $value } }" ;;
-            hypr:*)  hypr_eval "{ general = { col = { ${key#hypr:} = $value } } }" ;;
+            hypr:rounding) hypr_eval "{ decoration = { rounding = $value } }" || failed=1 ;;
+            hypr:*)  hypr_eval "{ general = { col = { ${key#hypr:} = $value } } }" || failed=1 ;;
         esac
     done < "$ORIG_FILE"
+    # Keep the saved settings when a step failed, so a later restore can retry it.
+    if [[ $failed -ne 0 ]]; then
+        warn "Some settings were not restored; run desktop-theme.sh restore again"
+        return 0
+    fi
     rm -f "$ORIG_FILE"
     echo "✅ Desktop settings restored"
 }
