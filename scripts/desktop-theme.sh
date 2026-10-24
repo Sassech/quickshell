@@ -164,13 +164,19 @@ installed_in() {
     [[ -n "$name" && ( -d "$DATA_DIR/$sub/$name" || -d "/usr/share/$sub/$name" ) ]]
 }
 
+# True when the theme carries a Source/<kind>_*.tar.gz archive. A cursor it does
+# not ship (system-wide or absent) cannot be extracted, so it must not force a re-read.
+ships() {
+    compgen -G "$1/Source/$2_*.tar.gz" > /dev/null
+}
+
 apply_gtk() {
     local dir="$1" archive gtk icon cursor scheme
     gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
     cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
     # Re-applied at every login: skip reading the archives once the named themes exist.
     if ! { installed_in themes "$gtk" && { [[ -z "$icon" ]] || installed_in icons "$icon"; } \
-           && { [[ -z "$cursor" ]] || installed_in icons "$cursor"; }; }; then
+           && { [[ -z "$cursor" ]] || installed_in icons "$cursor" || ! ships "$dir" Cursor; }; }; then
         extract_sources "$dir"
     fi
     have gsettings || return 0

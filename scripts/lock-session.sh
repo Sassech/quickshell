@@ -44,8 +44,10 @@ fan_out_lock() {
 # The lock key has no fallback: a failure must be visible, not silent.
 fail() {
     echo "lock-session.sh: $1" >&2
+    # Bounded: with quickshell down there may be no notification server, and an
+    # unanswered D-Bus activation would otherwise stall the failure for ~25 s.
     if command -v notify-send >/dev/null 2>&1; then
-        notify-send -u critical "Lock screen" "$1" >/dev/null 2>&1 || true
+        timeout 3 notify-send -u critical "Lock screen" "$1" >/dev/null 2>&1 || true
     fi
     exit 1
 }
