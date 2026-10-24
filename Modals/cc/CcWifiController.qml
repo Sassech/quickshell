@@ -115,15 +115,10 @@ QtObject {
     function wifiConnectNew(ssid, password) {
         root._wifiWorking   = true
         root._wifiStatusMsg = ""
-        wConnectProc.command = [
-            "bash", "-c",
-            "SSID=$1; PASS=$2; IFACE=$(nmcli dev | grep wifi | grep -v p2p | awk '{print $1}' | head -1); " +
-            "nmcli con delete \"$SSID\" 2>/dev/null || true; " +
-            "nmcli con add type wifi con-name \"$SSID\" ssid \"$SSID\" " +
-            "wifi-sec.key-mgmt wpa-psk wifi-sec.psk \"$PASS\" 2>&1 && " +
-            "nmcli con up \"$SSID\" ifname \"$IFACE\" 2>&1",
-            "--", ssid, password
-        ]
+        // wifi.sh picks the security type; the password goes through stdin, never argv.
+        wConnectProc._pendingPassword = password
+        wConnectProc.command = ["bash", Paths.scripts + "/wifi.sh", "connect", ssid]
+        wConnectProc.stdinEnabled = true
         wConnectProc.running = true
     }
 
@@ -145,27 +140,13 @@ QtObject {
         root._wifiPwFetchResult    = ""
         root.wifiPwFetchResultIdx = -2
         wSharedPwFetchProc._buf    = ""
-        wSharedPwFetchProc.command = [
-            "bash", "-c",
-            "nmcli -s -t -f 802-11-wireless-security.psk con show "
-            + JSON.stringify(ssid) + " 2>/dev/null | cut -d: -f2-"
-        ]
+        wSharedPwFetchProc.command = ["bash", Paths.scripts + "/wifi.sh", "psk", ssid]
         wSharedPwFetchProc.running = true
     }
 
     function wifiCopyPassword(ssid) {
-        wMenuCopyFetchProc.command = ["bash", "-c",
-            "SSID=" + JSON.stringify(ssid) + "; " +
-            "PASS=$(nmcli -s -g 802-11-wireless-security.psk connection show \"$SSID\" 2>/dev/null); " +
-            "if [ -z \"$PASS\" ]; then " +
-            "  CONN_FILE=$(find /etc/NetworkManager/system-connections -name '*' -type f 2>/dev/null | xargs grep -l \"ssid=$SSID\" 2>/dev/null | head -1); " +
-            "  if [ -n \"$CONN_FILE\" ]; then " +
-            "    PASS=$(grep '^psk=' \"$CONN_FILE\" 2>/dev/null | head -1 | cut -d= -f2-); " +
-            "  fi; " +
-            "fi; " +
-            "if [ -n \"$PASS\" ]; then echo \"PASS:$PASS\"; else echo \"ERROR:No se encontró la contraseña\"; fi"
-        ]
-        wMenuCopyFetchProc.running = true
+        wMenuCopyProc.command = ["bash", Paths.scripts + "/wifi.sh", "copy", ssid]
+        wMenuCopyProc.running = true
     }
 
     function openPanel() {
@@ -251,8 +232,14 @@ QtObject {
     property var _wConnectProc: Process {
         id: wConnectProc
         property string _buf: ""
+        property string _pendingPassword: ""
         command: ["bash", "-c", ""]
         stdout: SplitParser { splitMarker: "\n"; onRead: d => wConnectProc._buf += d + "\n" }
+        onStarted: {
+            wConnectProc.write(wConnectProc._pendingPassword + "\n")
+            wConnectProc._pendingPassword = ""
+            wConnectProc.stdinEnabled = false
+        }
         // qmllint disable signal-handler-parameters
         onExited: function(exitCode) {
             var output = wConnectProc._buf.trim()
@@ -304,37 +291,17 @@ QtObject {
         // qmllint enable signal-handler-parameters
     }
 
-    // Proceso: copiar password al portapapeles
-    property var _wMenuCopyFetchProc: Process {
-        id: wMenuCopyFetchProc
+    // Proceso: copiar password al portapapeles (wifi.sh lo pasa a wl-copy por pipe)
+    property var _wMenuCopyProc: Process {
+        id: wMenuCopyProc
         property string _buf: ""
         command: ["bash", "-c", ""]
-        stdout: SplitParser { splitMarker: "\n"; onRead: d => wMenuCopyFetchProc._buf += d }
-        // qmllint disable signal-handler-parameters
-        onExited: {
-            var output = wMenuCopyFetchProc._buf.trim()
-            wMenuCopyFetchProc._buf = ""
-            var pw = "", errorMsg = ""
-            output.split("\n").forEach(function(line) {
-                if (line.startsWith("PASS:"))        pw       = line.substring(5)
-                else if (line.startsWith("ERROR:"))  errorMsg = line.substring(6)
-            })
-            if (pw !== "") {
-                wMenuCopyExecProc.command = ["bash", "-c", 'printf "%s" "$1" | wl-copy', "--", pw]
-                wMenuCopyExecProc.running = true
-            } else {
-                root._wifiStatusMsg = "✗ " + (errorMsg || "No se encontró la contraseña")
-            }
-        }
-        // qmllint enable signal-handler-parameters
-    }
-
-    property var _wMenuCopyExecProc: Process {
-        id: wMenuCopyExecProc
-        command: ["bash", "-c", ""]
+        stdout: SplitParser { splitMarker: "\n"; onRead: d => wMenuCopyProc._buf += d }
         // qmllint disable signal-handler-parameters
         onExited: (ec) => {
-            root._wifiStatusMsg = ec === 0 ? "✓ Contraseña copiada" : "✗ wl-copy error " + ec
+            var msg = wMenuCopyProc._buf.trim()
+            wMenuCopyProc._buf = ""
+            root._wifiStatusMsg = ec === 0 ? "✓ Contraseña copiada" : "✗ " + (msg || "No se encontró la contraseña")
         }
         // qmllint enable signal-handler-parameters
     }
