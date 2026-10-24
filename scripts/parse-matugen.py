@@ -151,9 +151,25 @@ def parse_hypr_border(text):
 
 
 def parse_hypr_rounding(text):
-    """`rounding` of the decoration block (or `decoration:rounding`), else None."""
-    m = re.search(r"^\s*(?:decoration:)?rounding\s*=\s*(\d+)", text, re.MULTILINE)
-    return int(m.group(1)) if m else None
+    """`rounding` set directly in the decoration block, or `decoration:rounding`.
+
+    Nested blocks have keys of the same name (group > groupbar), so the block
+    path of each line is tracked instead of taking the first match.
+    """
+    blocks = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line.endswith("{"):
+            blocks.append(line[:-1].strip())
+            continue
+        if line == "}":
+            if blocks:
+                blocks.pop()
+            continue
+        m = re.fullmatch(r"(?:(decoration):)?rounding\s*=\s*(\d+)", line)
+        if m and (blocks == ["decoration"] or (not blocks and m.group(1))):
+            return int(m.group(2))
+    return None
 
 
 def _read(theme_dir, name):
@@ -294,20 +310,22 @@ def _role_line(palette, name):
     return f"{line}   // {note}" if note else line
 
 
-def _int_line(name, value, note=None):
-    line = f"    readonly property int    {name + ':':<15} {value}"
+def _token_line(kind, name, value, note=None):
+    line = f"    readonly property {kind:<6} {name + ':':<15} {value}"
     return f"{line}   // {note}" if note else line
 
 
 def render_tokens(radius):
     radius = DEFAULT_RADIUS if radius is None else radius
+    # Small/large keep the HyDE look (half the corner for chips, a bit more for
+    # cards); a square theme (rounding 0) stays square everywhere.
     lines = [
-        _int_line("radiusSmall", radius // 2),
-        _int_line("radius", radius, "Hyprland decoration:rounding"),
-        _int_line("radiusLarge", radius + 4 if radius else 0),
-        f'    readonly property string {"fontFamily:":<15} "{FONT_FAMILY}"',
+        _token_line("int", "radiusSmall", radius // 2),
+        _token_line("int", "radius", radius, "Hyprland decoration:rounding"),
+        _token_line("int", "radiusLarge", radius + 4 if radius else 0),
+        _token_line("string", "fontFamily", f'"{FONT_FAMILY}"'),
     ]
-    lines += [_int_line(n, v) for n, v in FONT_SIZES + SPACINGS]
+    lines += [_token_line("int", n, v) for n, v in FONT_SIZES + SPACINGS]
     return "\n".join(lines)
 
 
