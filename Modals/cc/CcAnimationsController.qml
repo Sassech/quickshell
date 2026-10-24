@@ -8,7 +8,9 @@ QtObject {
 
     property var    presets: []        // [{id, name, description}]
     property string current: "default"
-    property bool   busy:    false
+    property bool   _setting: false
+    // Busy while listing too: a click during refresh could race the `current` read.
+    readonly property bool busy: root._setting || root._listProc.running || root._currentProc.running
     property string error:   ""
 
     readonly property string currentName: {
@@ -19,12 +21,13 @@ QtObject {
 
     // Lazy: ControlCenter calls refresh() on every open, so the list follows new presets.
     function refresh() {
+        root.error = ""
         if (!_listProc.running) _listProc.running = true
     }
 
     function setPreset(id) {
         if (root.busy || id === root.current) return
-        root.busy  = true
+        root._setting = true
         root.error = ""
         _setProc.command = ["bash", Paths.scripts + "/animations.sh", "set", id]
         _setProc.target  = id
@@ -64,7 +67,7 @@ QtObject {
         stderr: SplitParser { onRead: line => { root._setProc._err = line } }
         // qmllint disable signal-handler-parameters
         onExited: code => {
-            root.busy = false
+            root._setting = false
             if (code === 0) root.current = target
             else root.error = _err || ("animations.sh exited with " + code)
             _err = ""
