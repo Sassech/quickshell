@@ -37,9 +37,18 @@ FIXED = {
     "purple":  "#C4B5FD",
 }
 
+# Design tokens. HyDE's bar takes its corner radius from Hyprland's
+# decoration:rounding, so a theme's hypr.theme overrides DEFAULT_RADIUS.
+DEFAULT_RADIUS = 8
+FONT_FAMILY = "JetBrainsMono Nerd Font"
+FONT_SIZES = (("fontSizeXs", 9), ("fontSizeSmall", 10), ("fontSize", 11),
+              ("fontSizeMedium", 12), ("fontSizeLarge", 14), ("fontSizeXl", 18))
+SPACINGS = (("spacingXs", 2), ("spacingSmall", 4), ("spacing", 8), ("spacingLarge", 12))
+
 # roles: role → "#RRGGBB"; source: header comment; headings: the two section
-# titles; notes: role → trailing comment; count: colors read from the source.
-Palette = namedtuple("Palette", "roles source headings notes count")
+# titles; notes: role → trailing comment; count: colors read from the source;
+# radius: corner radius in px, or None for DEFAULT_RADIUS.
+Palette = namedtuple("Palette", "roles source headings notes count radius", defaults=(None,))
 
 
 class PaletteError(Exception):
@@ -141,6 +150,12 @@ def parse_hypr_border(text):
     return [c for c in map(parse_color, tokens) if c]
 
 
+def parse_hypr_rounding(text):
+    """`rounding` of the decoration block (or `decoration:rounding`), else None."""
+    m = re.search(r"^\s*(?:decoration:)?rounding\s*=\s*(\d+)", text, re.MULTILINE)
+    return int(m.group(1)) if m else None
+
+
 def _read(theme_dir, name):
     try:
         with open(os.path.join(theme_dir, name), encoding="utf-8", errors="replace") as f:
@@ -158,7 +173,8 @@ def hyde_palette(theme_dir):
     kitty = parse_kitty(_read(theme_dir, "kitty.theme"))
     waybar = parse_waybar(_read(theme_dir, "waybar.theme"))
     rofi = parse_rofi(_read(theme_dir, "rofi.theme"))
-    border = parse_hypr_border(_read(theme_dir, "hypr.theme"))
+    hypr = _read(theme_dir, "hypr.theme")
+    border = parse_hypr_border(hypr)
     count = len(kitty) + len(waybar) + len(rofi) + len(border)
     if not count:
         raise PaletteError(f"No palette found in HyDE theme {theme_dir} "
@@ -203,6 +219,7 @@ def hyde_palette(theme_dir):
                   "── Semantic (theme terminal colors) ──────────────────────────────"),
         notes={"_bg": "base color — internal use only"},
         count=count,
+        radius=parse_hypr_rounding(hypr),
     )
 
 
@@ -277,6 +294,23 @@ def _role_line(palette, name):
     return f"{line}   // {note}" if note else line
 
 
+def _int_line(name, value, note=None):
+    line = f"    readonly property int    {name + ':':<15} {value}"
+    return f"{line}   // {note}" if note else line
+
+
+def render_tokens(radius):
+    radius = DEFAULT_RADIUS if radius is None else radius
+    lines = [
+        _int_line("radiusSmall", radius // 2),
+        _int_line("radius", radius, "Hyprland decoration:rounding"),
+        _int_line("radiusLarge", radius + 4 if radius else 0),
+        f'    readonly property string {"fontFamily:":<15} "{FONT_FAMILY}"',
+    ]
+    lines += [_int_line(n, v) for n, v in FONT_SIZES + SPACINGS]
+    return "\n".join(lines)
+
+
 def render_theme(palette):
     main = "\n".join(_role_line(palette, n) for n in ROLE_NAMES[:13])
     semantic = "\n".join(_role_line(palette, n) for n in ROLE_NAMES[13:])
@@ -308,6 +342,9 @@ QtObject {{
     readonly property color hover2:         Qt.rgba(1, 1, 1, 0.20)
     readonly property color surfaceHover:   Qt.rgba(1, 1, 1, 0.08)   // alias for hover — used by TrayIcon hover state
     readonly property color borderSubtle:   Qt.rgba(1, 1, 1, 0.12)   // subtle border — used by TrayIcon tooltip
+
+    // ── Design tokens (radius, type, spacing) ─────────────────────────────
+{render_tokens(palette.radius)}
 }}
 """
 
