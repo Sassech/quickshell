@@ -30,6 +30,9 @@ Column {
     required property string langLocale
 
     required property string animPresetName
+    required property bool   gameModeOn
+    required property bool   gameModeBusy
+    required property string gameModeError
 
     // Power helpers (functions passed as property var)
     required property var    powerLabelFn
@@ -44,6 +47,7 @@ Column {
     signal openBattery()
     signal openLanguage()
     signal openAnimations()
+    signal toggleGameMode()
 
     // Leading spacer + separator
     Item { width: parent.width; height: 10 }
@@ -177,6 +181,21 @@ Column {
             title: "Animations"
             subtitle: root.animPresetName
             onClicked: () => root.openAnimations()
+        }
+
+        // Direct toggle (no panel): game/battery mode, scripts/gamemode.sh.
+        CcToggleCard {
+            active: root.gameModeOn
+            icon: "󰊴"
+            iconColor: root.gameModeOn ? Theme.accent : Theme.muted2
+            title: "Game mode"
+            subtitle: {
+                if (root.gameModeError) return root.gameModeError
+                if (root.gameModeBusy)  return "Switching…"
+                return root.gameModeOn ? "On · no effects" : "Off"
+            }
+            subtitleColor: root.gameModeError ? Theme.error : Theme.muted1
+            onClicked: () => root.toggleGameMode()
         }
     }
 }
