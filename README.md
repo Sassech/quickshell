@@ -40,6 +40,7 @@ Shell para compositor Wayland Quickshell con entorno de escritorio estilo Hyprla
 - **Widgets de estado en tiempo real**: CPU, RAM, Disco, GPU, Red, Bluetooth, Audio
 - **Modales informativos**: Detalles del sistema, monitorización en vivo
 - **Notificaciones**: Música, WiFi, sistema, clima
+- **Avisos de batería**: baja (20%, cada 5% menos), crítica (5%, suspende a los 2 min si sigue descargando), desenchufar (80%) y carga completa (`scripts/battery-notify.sh`)
 - **Portapapeles**: Historial con cliphist
 - **Clima**: Integración con Open-Meteo API
 - **Calendario**: Vista de fecha
