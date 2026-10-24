@@ -232,6 +232,22 @@ user_systemctl enable mpDris2.service || true
 user_systemctl start --no-block mpDris2.service || true
 ok "Servicio mpDris2 habilitado e iniciado (Restart=always)."
 
+echo ""
+echo "▶ Habilitando hypridle (bloqueo y suspensión por inactividad, systemd user)..."
+# The idle chain calls this repo's scripts, so its config ships here too.
+IDLE_DROPIN="$USER_HOME/.config/systemd/user/hypridle.service.d"
+mkdir -p "$IDLE_DROPIN"
+cat > "$IDLE_DROPIN/quickshell.conf" <<EOF
+[Service]
+ExecStart=
+ExecStart=/usr/bin/hypridle -c $SCRIPT_DIR/hypridle.conf
+EOF
+chown -R "$CURRENT_USER:$CURRENT_USER" "$USER_HOME/.config/systemd"
+user_systemctl daemon-reload || true
+user_systemctl enable hypridle.service || true
+user_systemctl restart hypridle.service || true
+ok "hypridle habilitado (arranca con graphical-session.target)."
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. Geoclue2 — location provider for weather info
 # ─────────────────────────────────────────────────────────────────────────────
