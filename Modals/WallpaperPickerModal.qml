@@ -1165,7 +1165,7 @@ QmModalBase {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     height: 26
-                                    color: Qt.rgba(0, 0, 0, 0.55)
+                                    color: Theme.scrim
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1200,7 +1200,7 @@ QmModalBase {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: 10
-                                    color: Qt.rgba(0, 0, 0, 0.55)
+                                    color: Theme.scrim
                                     visible: bingCell.model.id === root._busyId
 
                                     Column {
@@ -1248,13 +1248,13 @@ QmModalBase {
                         width: moreLabel.implicitWidth + 22
                         height: 24
                         radius: 12
-                        color: Qt.rgba(0, 0, 0, 0.65)
+                        color: Qt.rgba(Theme.scrim.r, Theme.scrim.g, Theme.scrim.b, 0.65)
                         Text {
                             id: moreLabel
                             anchors.centerIn: parent
                             text: "Cargando más..."
                             font.pixelSize: 11
-                            color: "white"
+                            color: Theme.text
                         }
                     }
                 }

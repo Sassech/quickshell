@@ -288,7 +288,7 @@ PanelWindow {
             width: parent.width - 32
             height: 20
             radius: 8
-            color: "#55000000"
+            color: Qt.rgba(Theme.scrim.r, Theme.scrim.g, Theme.scrim.b, 0.33)
             z: -1
         }
 

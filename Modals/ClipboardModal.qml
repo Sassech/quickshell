@@ -13,7 +13,7 @@ QmModalBase {
     cardFixedHeight: 520
     cardHeightFactor: 0.65
     cardRadius: 14
-    cardBorderColor: Qt.rgba(1, 1, 1, 0.06)
+    cardBorderColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
     cardClip: true
 
     // Data
@@ -333,7 +333,7 @@ QmModalBase {
 
                 highlight: Rectangle {
                     radius: 8
-                    color: Qt.rgba(1, 1, 1, 0.08)
+                    color: Theme.hover
                     Behavior on y { NumberAnimation { duration: 100 } }
                 }
 

@@ -137,7 +137,7 @@ Rectangle {
                     color: root.btPwrd ? Theme.accent : Theme.surface3
                     Behavior on color { ColorAnimation { duration: 200 } }
                     Rectangle {
-                        width: 16; height: 16; radius: 8; color: "white"
+                        width: 16; height: 16; radius: 8; color: Theme.text
                         anchors.verticalCenter: parent.verticalCenter
                         x: root.btPwrd ? parent.width - width - 3 : 3
                         Behavior on x { NumberAnimation { duration: 200 } }
@@ -318,7 +318,7 @@ Rectangle {
                                         : btConnBtn._isDisconnecting ? "Desconectando…"
                                         : btPairedEntry.modelData.connected ? "Desconectar"
                                         : "Conectar"
-                                    font.pixelSize: 9; color: "white"
+                                    font.pixelSize: 9; color: Theme.text
                                     Behavior on opacity { NumberAnimation { duration: 100 } }
                                 }
                                 MouseArea {

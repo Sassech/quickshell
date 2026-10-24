@@ -488,7 +488,7 @@ PanelWindow {
     Rectangle {
         visible: root._showConfirm
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.55)
+        color: Theme.scrim
         z: 100
 
         MouseArea { anchors.fill: parent }
@@ -497,7 +497,7 @@ PanelWindow {
             anchors.centerIn: parent
             width: 240; height: confirmCol.implicitHeight + 40
             radius: 14; color: Theme.cardBg3
-            border.color: Qt.rgba(1, 1, 1, 0.08); border.width: 1
+            border.color: Theme.borderSubtle; border.width: 1
 
             opacity: root._showConfirm ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
@@ -511,12 +511,12 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root._confirmLabel
                     font.pixelSize: 16; font.weight: Font.DemiBold
-                    color: Qt.rgba(1, 1, 1, 0.95)
+                    color: Theme.text
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Are you sure?"
-                    font.pixelSize: 12; color: Qt.rgba(1, 1, 1, 0.50)
+                    font.pixelSize: 12; color: Theme.muted2
                 }
 
                 Row {
@@ -525,10 +525,10 @@ PanelWindow {
 
                     Rectangle {
                         width: 96; height: 34; radius: 9
-                        color: cnNoHov.containsMouse ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.05)
-                        border.color: Qt.rgba(1,1,1, cnNoHov.containsMouse ? 0.25 : 0.12); border.width: 1
+                        color: cnNoHov.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.10) : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.05)
+                        border.color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, cnNoHov.containsMouse ? 0.25 : 0.12); border.width: 1
                         Behavior on color { ColorAnimation { duration: 100 } }
-                        Text { anchors.centerIn: parent; text: "Cancel"; font.pixelSize: 12; color: Qt.rgba(1,1,1,0.80) }
+                        Text { anchors.centerIn: parent; text: "Cancel"; font.pixelSize: 12; color: Theme.muted1 }
                         MouseArea { id: cnNoHov; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root._showConfirm = false }
@@ -536,10 +536,10 @@ PanelWindow {
 
                     Rectangle {
                         width: 96; height: 34; radius: 9
-                        color: cnYesHov.containsMouse ? Qt.rgba(0.9,0.2,0.2,0.45) : Qt.rgba(0.8,0.15,0.15,0.25)
-                        border.color: Qt.rgba(1,0.35,0.35, cnYesHov.containsMouse ? 0.7 : 0.40); border.width: 1
+                        color: cnYesHov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.45) : Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.25)
+                        border.color: Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, cnYesHov.containsMouse ? 0.7 : 0.40); border.width: 1
                         Behavior on color { ColorAnimation { duration: 100 } }
-                        Text { anchors.centerIn: parent; text: "Confirm"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Qt.rgba(1,0.6,0.6,1) }
+                        Text { anchors.centerIn: parent; text: "Confirm"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.error }
                         MouseArea { id: cnYesHov; anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {

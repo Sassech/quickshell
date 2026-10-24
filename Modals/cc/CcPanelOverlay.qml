@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Modals.cc
+import "../../Components"
 pragma ComponentBehavior: Bound
 
 // Overlay de paneles del Control Center
@@ -117,7 +118,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.35)
+        color: Qt.rgba(Theme.scrim.r, Theme.scrim.g, Theme.scrim.b, 0.35)
         MouseArea {
             anchors.fill: parent
             onClicked: root.closePanel()
