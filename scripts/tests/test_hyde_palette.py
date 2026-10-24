@@ -285,10 +285,8 @@ class RenderTest(ThemeDirCase):
         self.assertIn('readonly property color accent:       "#CBA6F7"', text)
         self.assertTrue(text.startswith("pragma Singleton\n"))
 
-    def test_hyprlock_uses_roles(self):
-        text = pm.render_hyprlock(pm.hyde_palette(self.write(FILES)).roles)
-        self.assertIn("outer_color = rgba(CBA6F7CC)", text)
-        self.assertIn("color         = rgba(CDD6F4FF)", text)
+    def test_hyprlock_is_not_rendered(self):
+        self.assertFalse(hasattr(pm, "render_hyprlock"))
 
 
 class TokenTest(ThemeDirCase):
@@ -332,22 +330,22 @@ class CliTest(ThemeDirCase):
             code = pm.main(argv)
         return code, out.getvalue(), err.getvalue()
 
-    def test_hyde_theme_writes_both_outputs(self):
+    def test_hyde_theme_writes_theme_qml(self):
         theme_dir = self.write(FILES)
         out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
-        qml, lock = out_dir / "Theme.qml", out_dir / "hyprlock.conf"
-        code, _, err = self.run_main(["--hyde-theme", theme_dir, str(qml), str(lock)])
+        qml = out_dir / "Theme.qml"
+        code, _, err = self.run_main(["--hyde-theme", theme_dir, str(qml)])
         self.assertEqual(code, 0, err)
         self.assertIn('"#11111B"', qml.read_text())
-        self.assertIn("rgba(CBA6F7CC)", lock.read_text())
 
     def test_writes_palette_json_when_requested(self):
         theme_dir = self.write(FILES)
         out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
-        paths = [str(out_dir / n) for n in ("Theme.qml", "hyprlock.conf", "palette.json")]
+        paths = [str(out_dir / n) for n in ("Theme.qml", "palette.json")]
         code, out, err = self.run_main(["--hyde-theme", theme_dir, *paths])
         self.assertEqual(code, 0, err)
         self.assertIn("palette.json written", out)
+        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["Theme.qml", "palette.json"])
         data = json.loads((out_dir / "palette.json").read_text())
         self.assertEqual(set(data), set(pm.ROLE_NAMES))
         self.assertEqual(data["accent"], "#CBA6F7")
@@ -357,11 +355,18 @@ class CliTest(ThemeDirCase):
     def test_no_palette_json_by_default(self):
         theme_dir = self.write(FILES)
         out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
-        code, out, err = self.run_main(["--hyde-theme", theme_dir, str(out_dir / "Theme.qml"),
-                                        str(out_dir / "hyprlock.conf")])
+        code, out, err = self.run_main(["--hyde-theme", theme_dir, str(out_dir / "Theme.qml")])
         self.assertEqual(code, 0, err)
         self.assertNotIn("palette.json", out)
-        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["Theme.qml", "hyprlock.conf"])
+        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["Theme.qml"])
+
+    def test_extra_arguments_are_a_usage_error(self):
+        out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        code, _, err = self.run_main(["--hyde-theme", self.write(FILES), str(out_dir / "Theme.qml"),
+                                      str(out_dir / "palette.json"), str(out_dir / "extra")])
+        self.assertEqual(code, 1)
+        self.assertIn("Usage", err)
+        self.assertEqual(list(out_dir.iterdir()), [])
 
     def test_all_missing_exits_nonzero_and_keeps_theme(self):
         empty = Path(tempfile.mkdtemp(dir=self._tmp.name))

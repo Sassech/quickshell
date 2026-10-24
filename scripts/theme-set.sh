@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# theme-set.sh — choose where the shell palette comes from and regenerate Theme.qml + hyprlock.conf.
+# theme-set.sh — choose where the shell palette comes from and regenerate Theme.qml + the lockscreen palette.
 # The choice is persisted in config/theme-source (`matugen` or `hyde:<theme>`) and honored by
 # wallpaper-set.sh, so a wallpaper change keeps a HyDE palette. See docs/HYDE-PORT.md §3.
 # A HyDE theme is also applied to kitty, Hyprland borders and GTK/icons (desktop-theme.sh);
