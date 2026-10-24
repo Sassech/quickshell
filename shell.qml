@@ -906,10 +906,12 @@ ShellRoot {
     // THEME: IPC theme → theme-set.sh (args sin shell; theme-set.sh valida el nombre)
     function _themeCmd(name) {
         const n = (name ?? "").trim()
-        if (n === "" || themeCmdProc.running) return
-        themeCmdProc.command = n === "matugen"
-            ? ["bash", Paths.scripts + "/theme-set.sh", "matugen"]
-            : ["bash", Paths.scripts + "/theme-set.sh", "hyde", n]
+        if (n === "") return
+        if (themeCmdProc.running) {
+            console.warn("theme: '" + n + "' ignored, a theme change is still running")
+            return
+        }
+        themeCmdProc.command = Paths.themeSetCommand(n)
         themeCmdProc.running = true
     }
 
@@ -917,6 +919,9 @@ ShellRoot {
         id: themeCmdProc
         running: false
         stderr: SplitParser { onRead: line => console.warn("theme-set:", line) }
+        // qmllint disable signal-handler-parameters
+        onExited: code => { if (code !== 0) console.warn("theme: theme-set.sh exited with " + code) }
+        // qmllint enable signal-handler-parameters
     }
 
     // BRIGHTNESS OSD: IPC brightness → brightnessctl, devuelve pct (no reactivo)

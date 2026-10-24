@@ -48,9 +48,7 @@ QmModalBase {
         if (root.applying !== "") return
         root.error = ""
         root.applying = name
-        applyProc.command = name === "matugen"
-            ? ["bash", Paths.scripts + "/theme-set.sh", "matugen"]
-            : ["bash", Paths.scripts + "/theme-set.sh", "hyde", name]
+        applyProc.command = Paths.themeSetCommand(name)
         applyProc.running = true
     }
 
@@ -80,10 +78,11 @@ QmModalBase {
         stderr: SplitParser { onRead: d => { if (d.trim() !== "") applyProc.errText = d.trim() } }
         // qmllint disable signal-handler-parameters
         onExited: code => {
-            if (code !== 0) root.error = applyProc.errText || ("No se pudo aplicar " + root.applying)
+            const failure = code !== 0 ? (applyProc.errText || ("No se pudo aplicar " + root.applying)) : ""
             applyProc.errText = ""
             root.applying = ""
-            root.refresh()
+            root.refresh()          // clears error, so the failure is set after it
+            root.error = failure
         }
         // qmllint enable signal-handler-parameters
     }
