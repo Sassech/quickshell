@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # wallpaper-set.sh — Cambia el fondo de pantalla (por monitor o global) y
 #                    regenera el tema de colores (Material You via matugen)
-#                    para quickshell e hyprlock.
+#                    para quickshell y su lockscreen nativo.
 #
 # Uso:
 #   wallpaper-set.sh                       → solo aplica tema desde el fondo actual
@@ -28,7 +28,6 @@ set -euo pipefail
 QS_DIR="$HOME/.config/quickshell"
 THEME_FILE="$QS_DIR/Components/Theme.qml"
 PARSE_SCRIPT="$QS_DIR/scripts/parse-matugen.py"
-HYPRLOCK="$HOME/.config/hypr/hyprlock.conf"
 # The lockscreen config root can only read files inside lockscreen/.
 LOCK_PALETTE="$QS_DIR/lockscreen/palette.json"
 CURRENT_FILE="$QS_DIR/config/current-wallpaper"
@@ -166,7 +165,7 @@ regenerate_theme() {
         # se avisa y se cae a matugen.
         if dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}"); then
             echo "Aplicando tema HyDE: ${src#hyde:}"
-            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$HYPRLOCK" "$LOCK_PALETTE"
+            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$LOCK_PALETTE"
             return
         fi
         echo "AVISO: tema HyDE '${src#hyde:}' no disponible; usando matugen" >&2
@@ -181,7 +180,7 @@ regenerate_theme() {
         ref=$(extract_frame "$ref")
     fi
     echo "Aplicando tema desde: $ref"
-    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$HYPRLOCK" "$LOCK_PALETTE"
+    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$LOCK_PALETTE"
 }
 
 # ── Modo --theme-only: regenera el tema sin cambiar el fondo ────────────────
@@ -300,7 +299,7 @@ fi
 
 [[ ! -f "$WALLPAPER" ]] && { echo "ERROR: Imagen no encontrada: $WALLPAPER"; exit 1; }
 
-# ── 3. Regenerar Theme.qml + hyprlock.conf ───────────────────────────────
+# ── 3. Regenerar Theme.qml + paleta del lockscreen ───────────────────────
 regenerate_theme "$WALLPAPER"
 # quickshell 0.3.0 recarga Theme.qml automáticamente (hot-reload),
 # no hace falta reiniciar el shell — evita huérfanos de los readers FIFO.

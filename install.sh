@@ -107,7 +107,7 @@ fi
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1.2 PAM service for the native lockscreen (lockscreen/shell.qml uses
-#     PamContext config "quickshell-lock"); same stack as hyprlock: login auth.
+#     PamContext config "quickshell-lock"); login auth (same stack as /etc/pam.d/login users).
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
 echo "▶ Configurando PAM del lockscreen (quickshell-lock)..."
