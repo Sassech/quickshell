@@ -20,7 +20,8 @@ cat > "$BIN/gsettings" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
     get) f="$GS_DIR/$3"; if [[ -f "$f" ]]; then printf "'%s'\n" "$(cat "$f")"; else echo "''"; fi ;;
-    set) printf '%s' "$4" > "$GS_DIR/$3"; echo "gsettings set $3 $4" >> "$CALL_LOG" ;;
+    set) [[ "$3" == "${GS_FAIL:-}" ]] && exit 1
+         printf '%s' "$4" > "$GS_DIR/$3"; echo "gsettings set $3 $4" >> "$CALL_LOG" ;;
 esac
 EOF
 cat > "$BIN/hyprctl" <<'EOF'
@@ -37,7 +38,12 @@ case "$1" in
 esac
 EOF
 printf '#!/usr/bin/env bash\necho "pkill $*" >> "$CALL_LOG"\n' > "$BIN/pkill"
-printf '#!/usr/bin/env bash\necho "kvantummanager $*" >> "$CALL_LOG"\n' > "$BIN/kvantummanager"
+# Like the real tool, --set creates/updates kvantum.kvconfig.
+cat > "$BIN/kvantummanager" <<'EOF'
+#!/usr/bin/env bash
+echo "kvantummanager $*" >> "$CALL_LOG"
+mkdir -p "$HOME/.config/Kvantum" && printf '[General]\ntheme=%s\n' "$2" > "$HOME/.config/Kvantum/kvantum.kvconfig"
+EOF
 chmod +x "$BIN"/*
 export PATH="$BIN:$PATH" CALL_LOG="$LOG" GS_DIR="$WORK/gs"
 printf 'Flat-Remix-GTK-Blue-Dark' > "$WORK/gs/gtk-theme"
@@ -56,7 +62,7 @@ cat > "$THEME/hypr.theme" <<'EOF'
 $HOME/.config/hypr/themes/theme.conf|> $HOME/.config/hypr/themes/colors.conf
 $GTK_THEME = Decay-Green
 $ICON_THEME = Tela-circle-green
-$COLOR_SCHEME = prefer-dark
+$COLOR_SCHEME = prefer-dark # trailing comment
 
 general {
     col.active_border = rgba(90ceaaff) rgba(ecd3a0ff) 45deg
@@ -122,8 +128,9 @@ check "restore puts rounding back" grep -qF "decoration = { rounding = 10 }" "$L
 check "restore empties the kitty theme" bash -c '! grep -q background "$1"' _ "$HOME/.config/kitty/qs-theme.conf"
 check "restore drops the saved settings" test ! -e "$orig"
 
-bash "$SCRIPT" restore > /dev/null 2>&1
+out="$(bash "$SCRIPT" restore 2>&1)"
 check "restore without saved settings exits 0" test $? -eq 0
+check "restore without saved settings prints nothing" test -z "$out"
 
 # ── Unsafe archive: path traversal is refused, nothing written outside ────────
 EVIL="$WORK/Evil"
@@ -154,5 +161,33 @@ bash "$SCRIPT" > /dev/null 2>&1
 check "no command exits 2" test $? -eq 2
 bash "$SCRIPT" apply > /dev/null 2>&1
 check "apply without dir exits 2" test $? -eq 2
+
+# ── Kvantum never configured before the first apply ───────────────────────────
+export HOME="$WORK/home2"
+mkdir -p "$HOME/.config/kitty"
+printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
+bash "$SCRIPT" apply "$THEME" > /dev/null 2>&1
+check "apply records that no Kvantum config existed" grep -qx "kv:theme=" "$HOME/.config/quickshell/config/desktop-theme.orig"
+bash "$SCRIPT" restore > /dev/null 2>&1
+check "restore removes the Kvantum config apply created" test ! -e "$HOME/.config/Kvantum/kvantum.kvconfig"
+
+# ── One failing step does not stop the others ────────────────────────────────
+export HOME="$WORK/home3"
+mkdir -p "$HOME/.config/kitty"
+printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
+: > "$LOG"
+out="$(GS_FAIL=color-scheme bash "$SCRIPT" apply "$THEME" 2>&1)"
+check "a failing gsettings key still exits 0" test $? -eq 0
+check "a failing gsettings key is reported" grep -q "could not set color-scheme" <<< "$out"
+check "later steps still run after a failing key" grep -qx "background #1E1E2E" "$HOME/.config/kitty/qs-theme.conf"
+
+# ── A theme with kitty.theme but no hypr.theme ───────────────────────────────
+KONLY="$WORK/KittyOnly"
+mkdir -p "$KONLY"
+cp "$THEME/kitty.theme" "$KONLY/"
+rm -f "$HOME/.config/kitty/qs-theme.conf"
+bash "$SCRIPT" apply "$KONLY" > /dev/null 2>&1
+check "a theme without hypr.theme exits 0" test $? -eq 0
+check "a theme without hypr.theme still themes kitty" grep -qx "background #1E1E2E" "$HOME/.config/kitty/qs-theme.conf"
 
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
