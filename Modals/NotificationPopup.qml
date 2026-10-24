@@ -20,8 +20,10 @@ OverlayWindow {
     // Mapeo al template
     corner:         root.position
     overlayWidth:   root.popupWidth
-    // +32px cuando hay botones de acción (fila extra abajo).
-    overlayHeight:  root.notifActions.length > 0 ? 132 : 100
+    // Altura dinámica acotada: contenido + padding, min 100 max 180 colapsado.
+    // Expandido permite hasta 380 para mensaje completo sin tapar la pantalla.
+    // Con acciones se suma la fila extra de botones.
+    overlayHeight: Math.min(root.bodyExpanded ? 380 : 180, Math.max(100, contentRow.implicitHeight + 32 + (root.notifActions.length > 0 ? 42 : 0)))
     autoHideMs:     root.dismissMs
     borderColor:    root.notifIsMedia ? Theme.accent
                   : root.notifActive  ? Theme.warning
@@ -36,6 +38,7 @@ OverlayWindow {
     property bool   notifActive:  false
     property bool   notifIsMedia: false
     property var    notifActions: []   // NotificationAction[] (id, text, invoke())
+    property bool   bodyExpanded: false  // colapsado (2 líneas + ...) vs expandido (mensaje completo)
 
     function show(title, body, icon, active, isMedia, actions) {
         notifTitle   = title
@@ -44,6 +47,7 @@ OverlayWindow {
         notifActive  = active
         notifIsMedia = isMedia ?? false
         notifActions = actions ?? []
+        bodyExpanded = false
         // Crítica/urgente → no se autocierra, el usuario la cierra a mano.
         root.autoHideSuppressed = active
         root._animateIn()
@@ -56,17 +60,7 @@ OverlayWindow {
         if (def) def.invoke()
     }
 
-    // Franja de acento izquierda (4px, condicional)
-    Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 4
-        radius: 2
-        color: root.notifIsMedia ? Theme.accent
-             : root.notifActive  ? Theme.warning
-             : Theme.muted3
-    }
+    // Franja izquierda removida por diseño
 
     // Gradiente sutil
     Rectangle {
@@ -103,6 +97,7 @@ OverlayWindow {
     // Contenido principal (ícono + texto) Con botones de acción el contenido se ancla arriba para dejar libre el fondo (evita que el texto y los
     // botones se superpongan); sin acciones queda centrado verticalmente como antes.
     Row {
+        id: contentRow
         anchors {
             left: parent.left
             leftMargin: 16
@@ -125,15 +120,22 @@ OverlayWindow {
                 source: {
                     const ic = root.notifIcon
                     if (!ic || ic.length === 0) return ""
-                    if (ic.startsWith("/") || ic.startsWith("file://")
+                    if (ic.startsWith("file://")
                             || ic.startsWith("http://") || ic.startsWith("https://")) return ic
+                    if (ic.startsWith("/")) return "file://" + ic
                     if (ic.includes("?path=")) {
                         const parts = ic.split("?path=")
-                        const name = parts[0].replace(/^image:\/\/icon\//, "")
+                        const name = parts[0].replace(/^image:\/\/icon\//, "").replace(/^image:\/\/theme\//, "")
                         return "file://" + parts[1] + "/" + name + ".png"
                     }
-                    if (ic.startsWith("image://theme/")) return ic.replace("image://theme/", "")
-                    if (ic.length > 4) return ic
+                    var pname = ic
+                    if (pname.startsWith("image://theme/")) pname = pname.replace("image://theme/", "")
+                    else if (pname.startsWith("image://icon/")) pname = pname.replace("image://icon/", "")
+                    else if (pname.startsWith("image://")) pname = pname.substring(pname.indexOf("/", "image://".length) + 1)
+                    if (pname.startsWith("file://")) return pname
+                    if (pname.startsWith("/")) return "file://" + pname
+                    if (pname.includes("/")) return "file://" + pname
+                    if (pname.length > 0) return pname
                     return ""
                 }
                 visible: status === Image.Ready
@@ -150,6 +152,7 @@ OverlayWindow {
         Column {
             spacing: 4
             anchors.verticalCenter: parent.verticalCenter
+            width: _textWidth
             readonly property int _textWidth: root.popupWidth - 56 - 16 - 14 - 34
 
             Text {
@@ -157,33 +160,76 @@ OverlayWindow {
                 color: Theme.text
                 font.pixelSize: 20
                 font.bold: true
+                width: parent._textWidth
+                maximumLineCount: 1
+                elide: Text.ElideRight
                 visible: root.notifTitle.length > 0
             }
 
             Text {
+                id: bodyText
                 text: root.notifBody
                 color: Theme.muted1
                 font.pixelSize: 18
                 width: parent._textWidth
-                wrapMode: Text.WordWrap
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                maximumLineCount: root.bodyExpanded ? 10 : 2
+                elide: root.bodyExpanded ? Text.ElideNone : Text.ElideRight
+            }
+
+            // Toggle ver más / ver menos como chip-botón (mismo lenguaje que actionBtn):
+            // altura fija, blanco grande, sin salto de layout del texto.
+            // MouseArea propio (hermano superior al fondo) para no disparar hide()/default-action.
+            Rectangle {
+                visible: root.notifBody.length > 0 && (bodyText.truncated || root.bodyExpanded)
+                radius: 6
+                color: toggleMouse.containsMouse ? Theme.hover : Theme.cardBg3
+                border.color: Theme.muted3
+                border.width: 1
+                implicitWidth: toggleLabel.width + 20
+                implicitHeight: 26
+
+                Text {
+                    id: toggleLabel
+                    anchors.centerIn: parent
+                    text: root.bodyExpanded ? "ver menos" : "ver más…"
+                    color: Theme.text
+                    font.pixelSize: 13
+                }
+
+                MouseArea {
+                    id: toggleMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.bodyExpanded = !root.bodyExpanded
+                        // Expandido se queda fijo hasta cierre manual para dar tiempo a leer.
+                        root.autoHideSuppressed = root.notifActive || root.bodyExpanded
+                    }
+                }
             }
         }
     }
 
     // Botones de acción (NotificationAction[], excluye "default")
+    // Máximo 3 visibles, alineados a derecha, con ancho acotado y elide.
     Row {
         visible: notifActionsRepeater.count > 0
         anchors {
             bottom: parent.bottom
-            right:  parent.right
+            left: parent.left
+            right: parent.right
             bottomMargin: 10
+            leftMargin: 14
             rightMargin: 14
         }
+        layoutDirection: Qt.RightToLeft
         spacing: 8
 
         Repeater {
             id: notifActionsRepeater
-            model: root.notifActions.filter(a => a.identifier !== "default")
+            model: root.notifActions.filter(a => a.identifier !== "default").slice(0, 3)
 
             Rectangle {
                 id: actionBtn
@@ -192,12 +238,16 @@ OverlayWindow {
                 color: actionMouse.containsMouse ? Theme.hover : Theme.cardBg3
                 border.color: Theme.muted3
                 border.width: 1
-                implicitWidth:  actionLabel.implicitWidth + 20
+                implicitWidth: actionLabel.width + 20
                 implicitHeight: 26
+                clip: true
 
                 Text {
                     id: actionLabel
                     anchors.centerIn: parent
+                    width: Math.min(100, implicitWidth)
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
                     text: actionBtn.modelData.text
                     color: Theme.text
                     font.pixelSize: 13

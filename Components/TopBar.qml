@@ -23,12 +23,14 @@ PanelWindow {
         left: true
         right: true
     }
-    implicitHeight: 30
-    color: Theme.cardBg2
+    // Barra transparente con islas (BarIsland) al estilo HyDE.
+    implicitHeight: 34
+    color: "transparent"
     
     Item {
         anchors.fill: parent
-        anchors.margins: 5
+        anchors.leftMargin: Theme.spacingSmall
+        anchors.rightMargin: Theme.spacingSmall
         
         Row {
             id: leftSection
@@ -36,33 +38,28 @@ PanelWindow {
                 left: parent.left
                 verticalCenter: parent.verticalCenter
             }
-            spacing: 3
+            spacing: Theme.spacingSmall
             
-            Repeater {
-                model: Hyprland.workspaces.values
-                
-                WorkspaceButton {
-                    required property var modelData
-                    workspace: modelData
+            BarIsland {
+                Repeater {
+                    model: Hyprland.workspaces.values
+                    
+                    WorkspaceButton {
+                        required property var modelData
+                        workspace: modelData
+                    }
                 }
             }
-        Rectangle {
-                radius: 6
-                color: Theme.surface2
-                implicitWidth: mediaPlayerContent.implicitWidth + 12
-                implicitHeight: 28
-
-                MediaPlayer {
-                    id: mediaPlayerContent
-                    anchors.centerIn: parent
-                }
+            BarIsland {
+                padding: Theme.spacing
+                MediaPlayer {}
             }
         }
         
-        Row {
+        BarIsland {
             id: centerSection
             anchors.centerIn: parent
-            spacing: 10
+            padding: Theme.spacing
 
             SystemTrayWidget {
                 iconSize: 18
@@ -92,25 +89,28 @@ PanelWindow {
             anchors {
                 right: parent.right
                 verticalCenter: parent.verticalCenter
-                rightMargin: 4
             }
-            spacing: 8
+            spacing: Theme.spacingSmall
 
-            CpuWidget {
-                onClicked: root.sysstatsClicked(root.screen)
+            BarIsland {
+                CpuWidget {
+                    onClicked: root.sysstatsClicked(root.screen)
+                }
+                RamWidget {
+                    onClicked: root.sysstatsClicked(root.screen)
+                }
+                GpuWidget {
+                    onClicked: root.sysstatsClicked(root.screen)
+                }
+                DiskWidget {
+                    onClicked: root.sysstatsClicked(root.screen)
+                }
             }
-            RamWidget {
-                onClicked: root.sysstatsClicked(root.screen)
-            }
-            GpuWidget {
-                onClicked: root.sysstatsClicked(root.screen)
-            }
-            DiskWidget {
-                onClicked: root.sysstatsClicked(root.screen)
-            }
-            BatteryWidget {}
-            ControlCenterButton {
-                onClicked: root.controlCenterClicked(root.screen)
+            BarIsland {
+                BatteryWidget {}
+                ControlCenterButton {
+                    onClicked: root.controlCenterClicked(root.screen)
+                }
             }
         }
     }

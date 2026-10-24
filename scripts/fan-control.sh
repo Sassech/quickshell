@@ -17,16 +17,16 @@ PLATFORM_PROFILE="/sys/class/platform-profile/platform-profile-0"
 
 _get_smm() {
     local key=$1
-    [ -r "$HWMON_SMM/$key" ] && < "$HWMON_SMM/$key" 2>/dev/null || echo ""
+    [ -r "$HWMON_SMM/$key" ] && cat "$HWMON_SMM/$key" 2>/dev/null || echo ""
 }
 
 _get_awcc() {
     local key=$1
-    [ -r "$HWMON_AWCC/$key" ] && < "$HWMON_AWCC/$key" 2>/dev/null || echo ""
+    [ -r "$HWMON_AWCC/$key" ] && cat "$HWMON_AWCC/$key" 2>/dev/null || echo ""
 }
 
 _get_profile() {
-    [ -r "$PLATFORM_PROFILE/profile" ] && < "$PLATFORM_PROFILE/profile" 2>/dev/null || echo ""
+    [ -r "$PLATFORM_PROFILE/profile" ] && cat "$PLATFORM_PROFILE/profile" 2>/dev/null || echo ""
 }
 
 _set_profile() {

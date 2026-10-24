@@ -10,7 +10,7 @@ Rectangle {
 
     width:  24
     height: 24
-    radius: 5
+    radius: Theme.radiusSmall
     color:  mouseArea.containsMouse ? Theme.surface3 : Theme.surface2
 
     signal clicked()

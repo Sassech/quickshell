@@ -6,4 +6,12 @@ import QtQuick
 QtObject {
     readonly property string scripts: Qt.resolvedUrl("../scripts").toString().replace("file://", "")
     readonly property string config:  Qt.resolvedUrl("../config").toString().replace("file://", "")
+
+    // theme-set.sh argv for a theme name: `matugen` or a hyde-themes branch
+    // (shared by the theme picker and the `theme` IPC command).
+    function themeSetCommand(name) {
+        return name === "matugen"
+            ? ["bash", scripts + "/theme-set.sh", "matugen"]
+            : ["bash", scripts + "/theme-set.sh", "hyde", name]
+    }
 }

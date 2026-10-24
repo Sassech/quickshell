@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # wallpaper-set.sh — Cambia el fondo de pantalla (por monitor o global) y
 #                    regenera el tema de colores (Material You via matugen)
-#                    para quickshell e hyprlock.
+#                    para quickshell y su lockscreen nativo.
 #
 # Uso:
 #   wallpaper-set.sh                       → solo aplica tema desde el fondo actual
@@ -10,9 +10,17 @@
 #   wallpaper-set.sh /ruta/imagen.png OUT  → cambia fondo solo en el monitor OUT (p.ej. eDP-1)
 #   wallpaper-set.sh --restore             → restaura el fondo de cada monitor conectado
 #                                             desde lo persistido (usado al arrancar)
+#   wallpaper-set.sh --theme-only          → solo regenera el tema (sin tocar el fondo),
+#                                             desde config/current-wallpaper (usado por theme-set.sh)
 #
-# Hyprland keybind:
-#   bind = $mod SHIFT, T, exec, ~/.config/quickshell/scripts/wallpaper-set.sh
+# Origen de la paleta: config/theme-source (escrito por theme-set.sh).
+#   `matugen` o ausente → Material You desde el fondo (comportamiento por defecto)
+#   `hyde:<Rama>`       → tema HyDE instalado; cambiar el fondo conserva su paleta
+#
+# Hyprland keybind (Lua 0.56+, hyprland.conf.lua — ejemplo genérico):
+#   hl.bind({ mods = { "$mod", "SHIFT" }, key = "T",
+#             action = "exec", arg = "wallpaper-set.sh" })
+# Legacy .conf syntax ("bind = $mod SHIFT, T, exec, ...") does not parse in Lua 0.56.
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -euo pipefail
@@ -20,9 +28,12 @@ set -euo pipefail
 QS_DIR="$HOME/.config/quickshell"
 THEME_FILE="$QS_DIR/Components/Theme.qml"
 PARSE_SCRIPT="$QS_DIR/scripts/parse-matugen.py"
-HYPRLOCK="$HOME/.config/hypr/hyprlock.conf"
+# The lockscreen config root can only read files inside lockscreen/.
+LOCK_PALETTE="$QS_DIR/lockscreen/palette.json"
 CURRENT_FILE="$QS_DIR/config/current-wallpaper"
 MONITORS_FILE="$QS_DIR/config/wallpaper-monitors.json"
+THEME_SOURCE_FILE="$QS_DIR/config/theme-source"
+HYDE_SCRIPT="$QS_DIR/scripts/hyde-theme.sh"
 
 mkdir -p "$QS_DIR/config"
 [[ -f "$MONITORS_FILE" ]] || echo '{}' > "$MONITORS_FILE"
@@ -30,7 +41,7 @@ mkdir -p "$QS_DIR/config"
 ensure_daemon() {
     if ! pgrep -x swww-daemon > /dev/null; then
         swww-daemon --no-cache &
-        for i in $(seq 1 20); do swww query &>/dev/null && break; sleep 0.3; done
+        for _ in $(seq 1 20); do swww query &>/dev/null && break; sleep 0.3; done
     fi
 }
 
@@ -82,7 +93,7 @@ start_mpvpaper() {
     # plays the clip once and exits, silently reverting to the swww layer
     # underneath — verified empirically (an 8s test clip vanished after
     # finishing). A wallpaper must loop.
-    mpvpaper -l bottom -s -o "hwdec=auto-safe no-audio loop-file=inf" "$output" "$path" \
+    mpvpaper -l bottom -s -o "hwdec=auto-safe no-audio loop-file=inf video-sync=display-resample framedrop=vo" "$output" "$path" \
         &>"/tmp/qs-mpvpaper-$output.log" &
     local pid=$!
     echo "$pid" > "/tmp/qs-mpvpaper-$output.pid"
@@ -139,14 +150,46 @@ save_monitor_entry() {
     mv "$tmp" "$MONITORS_FILE"
 }
 
+# Origen de paleta persistido: `matugen` (por defecto) o `hyde:<Rama>`.
+theme_source() {
+    local src=""
+    [[ -f "$THEME_SOURCE_FILE" ]] && src=$(tr -d '\n' < "$THEME_SOURCE_FILE")
+    printf '%s\n' "${src:-matugen}"
+}
+
 regenerate_theme() {
-    local ref="$1"
+    local ref="${1:-}" src dir
+    src=$(theme_source)
+    if [[ "$src" == hyde:* ]]; then
+        # Un tema no instalado (o borrado) no debe romper el cambio de fondo:
+        # se avisa y se cae a matugen.
+        if dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}"); then
+            echo "Aplicando tema HyDE: ${src#hyde:}"
+            python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$LOCK_PALETTE"
+            return
+        fi
+        echo "AVISO: tema HyDE '${src#hyde:}' no disponible; usando matugen" >&2
+    elif [[ "$src" != matugen ]]; then
+        echo "AVISO: origen de tema desconocido '$src'; usando matugen" >&2
+    fi
+    if [[ -z "$ref" || ! -f "$ref" ]]; then
+        echo "ERROR: No hay fondo para generar el tema con matugen: ${ref:-<ninguno>}" >&2
+        return 1
+    fi
     if is_video "$ref"; then
         ref=$(extract_frame "$ref")
     fi
     echo "Aplicando tema desde: $ref"
-    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$HYPRLOCK"
+    python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$LOCK_PALETTE"
 }
+
+# ── Modo --theme-only: regenera el tema sin cambiar el fondo ────────────────
+if [[ "${1:-}" == "--theme-only" ]]; then
+    ref=""
+    [[ -f "$CURRENT_FILE" ]] && ref=$(tr -d '\n' < "$CURRENT_FILE")
+    regenerate_theme "$ref"
+    exit 0
+fi
 
 # ── Modo --restore: llamado una vez al arrancar Hyprland ────────────────────
 # Restaura el wallpaper de CADA monitor conectado desde wallpaper-monitors.json.
@@ -180,6 +223,12 @@ if [[ "${1:-}" == "--restore" ]]; then
 
     if [[ -n "$ref" ]]; then
         regenerate_theme "$ref"
+    fi
+    # Los bordes/rounding de Hyprland de un tema HyDE son runtime (hyprctl eval):
+    # se reaplican en cada arranque. Best-effort, como el resto del restore.
+    src=$(theme_source)
+    if [[ "$src" == hyde:* ]] && dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}" 2> /dev/null); then
+        bash "$QS_DIR/scripts/desktop-theme.sh" apply "$dir" || true
     fi
     exit 0
 fi
@@ -250,7 +299,7 @@ fi
 
 [[ ! -f "$WALLPAPER" ]] && { echo "ERROR: Imagen no encontrada: $WALLPAPER"; exit 1; }
 
-# ── 3. Regenerar Theme.qml + hyprlock.conf ───────────────────────────────
+# ── 3. Regenerar Theme.qml + paleta del lockscreen ───────────────────────
 regenerate_theme "$WALLPAPER"
 # quickshell 0.3.0 recarga Theme.qml automáticamente (hot-reload),
 # no hace falta reiniciar el shell — evita huérfanos de los readers FIFO.

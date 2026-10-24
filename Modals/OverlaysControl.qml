@@ -260,7 +260,7 @@ QmModalBase {
             width:  18
             height: 18
             radius: 9
-            color:  "white"
+            color:  Theme.text
             anchors.verticalCenter: parent.verticalCenter
             x: sw.checked ? parent.width - width - 2 : 2
             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }

@@ -177,11 +177,11 @@ QmModalBase {
         wallDaemon.write(JSON.stringify({ id: path, folder: path, force: !!force }) + "\n")
     }
 
-    // Daemon persistente (wallpaper-multi --daemon)
-    // Mantiene el listado y los thumbnails calientes en memoria por carpeta.
+    // Lazy-start daemon: idle cost is 3x processes (one per screen).
+    // _requestFolder() starts it on first open.
     Process {
         id: wallDaemon
-        running: true
+        running: false
         command: [Paths.scripts + "/qs-helper/qs-helper", "wallpaper-multi", "--daemon"]
         stdout: SplitParser {
             splitMarker: "\n"
@@ -198,7 +198,8 @@ QmModalBase {
         onExited: function() {
             root._daemonReady = false
             root._loading = false
-            if (!root._destroying) wallDaemon.running = true
+            // Restart only while open; idle respawn is waste.
+            if (!root._destroying && root.visible) wallDaemon.running = true
         }
         // qmllint enable signal-handler-parameters
     }
@@ -1164,7 +1165,7 @@ QmModalBase {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     height: 26
-                                    color: Qt.rgba(0, 0, 0, 0.55)
+                                    color: Theme.scrim
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1199,7 +1200,7 @@ QmModalBase {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: 10
-                                    color: Qt.rgba(0, 0, 0, 0.55)
+                                    color: Theme.scrim
                                     visible: bingCell.model.id === root._busyId
 
                                     Column {
@@ -1247,13 +1248,13 @@ QmModalBase {
                         width: moreLabel.implicitWidth + 22
                         height: 24
                         radius: 12
-                        color: Qt.rgba(0, 0, 0, 0.65)
+                        color: Qt.rgba(Theme.scrim.r, Theme.scrim.g, Theme.scrim.b, 0.65)
                         Text {
                             id: moreLabel
                             anchors.centerIn: parent
                             text: "Cargando más..."
                             font.pixelSize: 11
-                            color: "white"
+                            color: Theme.text
                         }
                     }
                 }

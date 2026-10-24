@@ -6,7 +6,7 @@ Rectangle {
 
     implicitWidth: contentRow.implicitWidth + 24
     implicitHeight: 24
-    radius: 8
+    radius: Theme.radiusSmall
     color: Theme.surface2
 
     // Widget de solo estado — no emite clicks ni tiene hover

@@ -8,7 +8,7 @@ Rectangle {
 
     width: 28
     height: 28
-    radius: 6
+    radius: Theme.radiusSmall
     color: workspace.active ? Theme.accentDim : (mouseArea.containsMouse ? Theme.surface3 : Theme.surface4)
 
     Behavior on color { ColorAnimation { duration: 100 } }
@@ -36,7 +36,9 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: {
-            Hyprland.dispatch("workspace " + root.workspace.id)
+            // Hyprland >= 0.55 (Lua): legacy "workspace N" no longer parses, use Lua dispatcher.
+            // workspace.id es numérico (HyprlandWorkspace) — sin comillas en el payload Lua.
+            Hyprland.dispatch('hl.dsp.focus({ workspace = ' + root.workspace.id + ' })')
         }
     }
 }

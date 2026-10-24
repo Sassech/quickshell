@@ -2,6 +2,13 @@
 # install.sh — QuickShell configuration and package installer
 set -euo pipefail
 
+# Informational flags never install anything: answer them without root.
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help|--list-groups) exec bash "$(dirname "${BASH_SOURCE[0]}")/packages.sh" "$@" ;;
+    esac
+done
+
 # Require root — re-launch with sudo automatically
 if [[ "$EUID" -ne 0 ]]; then
     exec sudo bash "$0" "$@"
@@ -40,8 +47,10 @@ info() { echo "   $*"; }
 # ─────────────────────────────────────────────────────────────────────────────
 # 0. Install packages
 # ─────────────────────────────────────────────────────────────────────────────
-"$SCRIPT_DIR/packages.sh" || true
-# packages.sh always exits 0; failures are reported in its summary.
+# Arguments are forwarded, e.g. `./install.sh --with dev,media` or `--all`.
+# packages.sh exits 0 even on package failures (reported in its summary);
+# exit 2 means invalid arguments and aborts the install.
+"$SCRIPT_DIR/packages.sh" "$@" || { rc=$?; if [[ $rc -eq 2 ]]; then exit 2; fi; }
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 0.5 Install qs-helper (Go binary) — downloaded from GitHub Releases
@@ -80,22 +89,36 @@ runuser -u "$CURRENT_USER" -- bash -c '
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
 
-echo "$CURRENT_USER ALL=(ALL) NOPASSWD: $SCRIPT_DIR/scripts/set-power-mode.sh" \
-    | tee /etc/sudoers.d/quickshell-power > /dev/null
-
 echo "$CURRENT_USER ALL=(ALL) NOPASSWD: $SCRIPT_DIR/scripts/fan-control.sh" \
     | tee /etc/sudoers.d/quickshell-fan > /dev/null
 
-chmod 440 /etc/sudoers.d/quickshell-power /etc/sudoers.d/quickshell-fan
+# Idempotent cleanup: retire the obsolete NOPASSWD grant for the removed helper script.
+rm -f /etc/sudoers.d/quickshell-power
 
-# Validate only the files we just wrote, not the entire sudoers config
-if visudo -c -f /etc/sudoers.d/quickshell-power &>/dev/null \
-&& visudo -c -f /etc/sudoers.d/quickshell-fan &>/dev/null; then
+chmod 440 /etc/sudoers.d/quickshell-fan
+
+# Validate only the file we just wrote, not the entire sudoers config
+if visudo -c -f /etc/sudoers.d/quickshell-fan &>/dev/null; then
     ok "Reglas sudoers instaladas."
 else
     echo "sudoers syntax error in quickshell files."
     exit 1
 fi
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1.2 PAM service for the native lockscreen (lockscreen/shell.qml uses
+#     PamContext config "quickshell-lock"); login auth (same stack as /etc/pam.d/login users).
+# ─────────────────────────────────────────────────────────────────────────────
+echo ""
+echo "▶ Configurando PAM del lockscreen (quickshell-lock)..."
+cat > /etc/pam.d/quickshell-lock <<'EOF'
+# PAM configuration file for the quickshell lockscreen
+# the 'login' configuration file (see /etc/pam.d/login)
+
+auth        include     login
+EOF
+chmod 644 /etc/pam.d/quickshell-lock
+ok "PAM instalado: /etc/pam.d/quickshell-lock"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1.5 Backlight permissions — allow user to write brightness without root
@@ -128,6 +151,28 @@ fi
 
 # Para probar sin re-ejecutar install.sh:
 # info "pkexec chmod a+w /sys/class/backlight/\$(ls /sys/class/backlight/ | head -1)/brightness"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1.6 RAPL energy counter — allow direct read of CPU power without root
+# ─────────────────────────────────────────────────────────────────────────────
+echo ""
+echo "▶ Configuring RAPL energy permissions (powercap)..."
+
+# udev rule — applied on every boot for any powercap package (backlight pattern)
+UDEV_RAPL_RULES_FILE="/etc/udev/rules.d/90-quickshell-rapl.rules"
+cat > "$UDEV_RAPL_RULES_FILE" <<'EOF'
+# QuickShell — allow direct read of the RAPL energy counter without root
+ACTION=="add|change", SUBSYSTEM=="powercap", RUN+="/bin/chmod a+r /sys/class/powercap/%k/energy_uj"
+EOF
+ok "udev rule created: $UDEV_RAPL_RULES_FILE"
+
+# Reload udev and apply to already-present devices (no reboot)
+udevadm control --reload-rules 2>/dev/null || true
+for f in /sys/class/powercap/*/energy_uj; do
+    [ -f "$f" ] || continue
+    chmod a+r "$f" 2>/dev/null || true
+    ok "Permissions applied: $f"
+done
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. mpDris2 — bridge MPD → MPRIS2

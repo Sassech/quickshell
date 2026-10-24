@@ -156,7 +156,7 @@ PanelWindow {
             anchors.fill: parent
             radius: parent.radius
             color: "transparent"
-            border.color: Qt.rgba(1, 1, 1, 0.07)
+            border.color: Theme.borderSubtle
             border.width: 1
         }
 
@@ -195,7 +195,7 @@ PanelWindow {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 1
-                color: Qt.rgba(1, 1, 1, 0.06)
+                color: Theme.surface2
                 Layout.bottomMargin: 2
             }
 
@@ -273,7 +273,7 @@ PanelWindow {
                 radius: 9
                 color: optArea.containsMouse
                     ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                    : Qt.rgba(1, 1, 1, 0.06)
+                    : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
 
                 Behavior on color { ColorAnimation { duration: 120 } }
 

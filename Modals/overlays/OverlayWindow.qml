@@ -254,7 +254,7 @@ PanelWindow {
             visible: OverlaysManager.editPosition
             radius: parent.radius - 1
             color: "transparent"
-            border.color: Qt.rgba(0.30, 0.80, 1.0, 0.8)
+            border.color: Qt.rgba(Theme.sky.r, Theme.sky.g, Theme.sky.b, 0.8)
             border.width: 2
         }
 

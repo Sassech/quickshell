@@ -1,5 +1,6 @@
 config/*
 Components/Theme.qml
+lockscreen/palette.json
 AGENTS.md
 scripts/lyricsgenius/*
 scripts/utils/*
@@ -8,7 +9,7 @@ TODO
 docs
 assets/*
 .vscode
-scripts/__pycache__/*
+__pycache__/
 .atl/
 .codegraph/
 missfont.log
@@ -17,3 +18,5 @@ scripts/qs-helper/qs-helper
 .qmllint/
 .qmllint.ini
 .qmlls.ini
+NATIVE-AUDIT.md
+odd/

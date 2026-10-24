@@ -13,16 +13,18 @@ PanelWindow {
         right:  true
     }
 
-    implicitHeight: 30
-    color:          Theme.cardBg2
+    // Barra transparente con islas (BarIsland), igual que TopBar.
+    implicitHeight: 34
+    color:          "transparent"
 
     // No explicit WlrLayershell.layer: inherits default Layer.Top, consistent with TopBar so the bottom bar
     // renders above windows instead of competing with overlays in the Bottom layer.
 
     RowLayout {
         anchors.fill:    parent
-        anchors.margins: 5
-        spacing:         8
+        anchors.leftMargin:  Theme.spacingSmall
+        anchors.rightMargin: Theme.spacingSmall
+        spacing:         Theme.spacing
 
         Row {
             Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
@@ -40,26 +42,13 @@ PanelWindow {
 
         Item { Layout.fillWidth: true }
 
-        Row {
+        BarIsland {
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-            Layout.rightMargin: 4
-            spacing: 8
 
-            AudioWidget {
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            NetworkWidget {
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            BluetoothWidget {
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            LanguageWidget {
-                anchors.verticalCenter: parent.verticalCenter
-            }
+            AudioWidget {}
+            NetworkWidget {}
+            BluetoothWidget {}
+            LanguageWidget {}
         }
     }
 }
