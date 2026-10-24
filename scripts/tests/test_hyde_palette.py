@@ -368,6 +368,16 @@ class CliTest(ThemeDirCase):
         self.assertIn("Usage", err)
         self.assertEqual(list(out_dir.iterdir()), [])
 
+    def test_old_hyprlock_conf_argument_is_a_usage_error(self):
+        out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        conf = out_dir / "hyprlock.conf"
+        conf.write_text("previous")
+        code, _, err = self.run_main(["--hyde-theme", self.write(FILES), str(out_dir / "Theme.qml"), str(conf)])
+        self.assertEqual(code, 1)
+        self.assertIn("Usage", err)
+        self.assertEqual(conf.read_text(), "previous")
+        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["hyprlock.conf"])
+
     def test_all_missing_exits_nonzero_and_keeps_theme(self):
         empty = Path(tempfile.mkdtemp(dir=self._tmp.name))
         qml = self.dir / "Theme.qml"

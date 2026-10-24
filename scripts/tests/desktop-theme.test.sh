@@ -262,4 +262,28 @@ check "kitty keeps *_background options" grep -qx "selection_background #222222"
 check "kitty keeps none for color options" grep -qx "tab_bar_background none" "$HOME/.config/kitty/qs-theme.conf"
 check "kitty drops include/shell/globinclude/listen_on" bash -c '! grep -qE "^(include|shell|globinclude|listen_on)" "$1"' _ "$HOME/.config/kitty/qs-theme.conf"
 
+# ── Cursor themes in the login skip guard ─────────────────────────────────────
+# A named cursor the theme does not ship can never be extracted: no re-read at every login.
+NOCUR="$WORK/NoCursorArchive"
+mkdir -p "$NOCUR/Source"
+{ cat "$THEME/hypr.theme"; echo '$CURSOR_THEME = System-Cursor'; } > "$NOCUR/hypr.theme"
+printf 'not a tarball' > "$NOCUR/Source/Gtk_Broken.tar.gz"
+out="$(bash "$SCRIPT" apply "$NOCUR" 2>&1)"
+check "a cursor without an archive does not re-read the archives" bash -c '! grep -qiE "unreadable|extract" <<< "$1"' _ "$out"
+
+# A missing cursor that the theme ships is extracted and selected.
+WITHCUR="$WORK/WithCursor"
+mkdir -p "$WITHCUR/Source" "$WORK/src/Shipped-Cursor/cursors"
+{ cat "$THEME/hypr.theme"; echo '$CURSOR_THEME = Shipped-Cursor'; } > "$WITHCUR/hypr.theme"
+tar -czf "$WITHCUR/Source/Cursor_Shipped.tar.gz" -C "$WORK/src" Shipped-Cursor
+: > "$LOG"
+bash "$SCRIPT" apply "$WITHCUR" > /dev/null 2>&1
+check "a missing shipped cursor is extracted" test -d "$XDG_DATA_HOME/icons/Shipped-Cursor/cursors"
+check "a missing shipped cursor is selected" grep -qx "gsettings set cursor-theme Shipped-Cursor" "$LOG"
+
+# Once installed, the shipped cursor no longer triggers a re-read.
+printf 'not a tarball' > "$WITHCUR/Source/Gtk_Broken.tar.gz"
+out="$(bash "$SCRIPT" apply "$WITHCUR" 2>&1)"
+check "an installed cursor does not re-read the archives" bash -c '! grep -qiE "unreadable|extract" <<< "$1"' _ "$out"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

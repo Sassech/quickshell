@@ -52,4 +52,15 @@ LOCK_ACCEPTS=0 bash "$SCRIPT" > /dev/null 2>&1
 check "a locker that never locks exits 1" test $? -eq 1
 check "the failure is notified" grep -q "notify-send" "$LOG"
 
+# A notification server that never answers (e.g. quickshell itself is down) must not stall the failure.
+mkdir -p "$WORK/hang"
+printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$WORK/hang/notify-send"
+chmod +x "$WORK/hang/notify-send"
+start=$SECONDS
+err="$(PATH="$WORK/hang:$PATH" PAM_SERVICE_FILE="$WORK/missing" bash "$SCRIPT" 2>&1 >/dev/null)"
+code=$?
+check "a hanging notify-send still exits 1" test "$code" -eq 1
+check "a hanging notify-send is cut short" test $((SECONDS - start)) -lt 10
+check "the failure still reaches stderr" grep -q "session not locked" <<< "$err"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

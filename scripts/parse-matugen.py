@@ -394,7 +394,10 @@ def main(argv):
         hyde_dir, args = (args[1] if len(args) > 1 else None), args[2:]
     elif args:
         wallpaper, args = args[0], args[1:]
-    if not args or len(args) > 2 or (hyde_dir is None and wallpaper is None):
+    # The optional path used to be hyprlock.conf: requiring .json keeps a stale
+    # caller from overwriting that file with palette JSON.
+    if (not args or len(args) > 2 or (hyde_dir is None and wallpaper is None)
+            or (len(args) == 2 and not args[1].endswith(".json"))):
         print(USAGE, file=sys.stderr)
         return 1
     output = args[0]
