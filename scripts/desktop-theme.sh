@@ -17,12 +17,20 @@ KITTY_DIR="$HOME/.config/kitty"
 KITTY_THEME="$KITTY_DIR/qs-theme.conf"
 KITTY_MARK="# quickshell theme (managed by desktop-theme.sh)"
 GS_SCHEMA="org.gnome.desktop.interface"
+KV_CONFIG="$HOME/.config/Kvantum/kvantum.kvconfig"
 
 usage() {
     echo "Usage: $0 apply <theme-dir> | restore" >&2
 }
 
 have() { command -v "$1" > /dev/null 2>&1; }
+
+warn() { echo "⚠️  $*" >&2; }
+
+# A failing setting is reported and skipped; it never stops the remaining steps.
+gs_set() {
+    gsettings set "$GS_SCHEMA" "$1" "$2" 2> /dev/null || warn "gsettings could not set $1 to $2"
+}
 
 # join SEP ITEM... (IFS only joins on one character)
 join() {
@@ -32,17 +40,22 @@ join() {
 }
 
 # `$NAME = value` variables at the top of hypr.theme.
+# Trailing `# comments` are dropped; a theme without hypr.theme yields nothing.
 hypr_var() {
-    sed -nE "s/^\\\$$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "$1/hypr.theme" | head -n1
+    [[ -f "$1/hypr.theme" ]] || return 0
+    sed -E 's/[[:space:]]+#.*$//' "$1/hypr.theme" \
+        | sed -nE "s/^\\\$$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" | head -n1
 }
 
 # First `col.<name> = ...` value (general block; group uses col.border_* names).
 hypr_border() {
+    [[ -f "$1/hypr.theme" ]] || return 0
     sed -nE "s/^[[:space:]]*col\\.$2[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "$1/hypr.theme" | head -n1
 }
 
 # `rounding` set directly in the decoration block (nested blocks have their own).
 hypr_rounding() {
+    [[ -f "$1/hypr.theme" ]] || return 0
     awk '
         { sub(/#.*/, "") }
         /\{[[:space:]]*$/ { name = $0; sub(/[[:space:]]*\{[[:space:]]*$/, "", name); gsub(/^[[:space:]]+/, "", name); stack[++depth] = name; next }
@@ -95,8 +108,9 @@ save_orig() {
     mkdir -p "$(dirname "$ORIG_FILE")"
     tmp="$(mktemp "$ORIG_FILE.XXXXXX")"
     {
-        if have kvantummanager && [[ -f "$HOME/.config/Kvantum/kvantum.kvconfig" ]]; then
-            printf 'kv:theme=%s\n' "$(sed -n 's/^theme=//p' "$HOME/.config/Kvantum/kvantum.kvconfig" | head -n1)"
+        # Empty value = no kvantum.kvconfig yet; restore then removes the one apply created.
+        if have kvantummanager; then
+            printf 'kv:theme=%s\n' "$(sed -n 's/^theme=//p' "$KV_CONFIG" 2>/dev/null | head -n1)"
         fi
         if have gsettings; then
             for key in gtk-theme icon-theme cursor-theme color-scheme; do
@@ -130,7 +144,8 @@ extract_archive() {
     top=$(sed -n '1s#/.*##p' <<< "$listing")
     if [[ -n "$top" && -d "$dest/$top" ]]; then return 0; fi
     mkdir -p "$dest"
-    tar -xzf "$archive" -C "$dest" --no-same-owner
+    tar -xzf "$archive" -C "$dest" --no-same-owner 2> /dev/null \
+        || warn "Could not extract $(basename "$archive")"
 }
 
 # A theme name is only applied when it is installed (user or system dir); a
@@ -151,10 +166,10 @@ apply_gtk() {
     have gsettings || return 0
     gtk=$(hypr_var "$dir" GTK_THEME); icon=$(hypr_var "$dir" ICON_THEME)
     cursor=$(hypr_var "$dir" CURSOR_THEME); scheme=$(hypr_var "$dir" COLOR_SCHEME)
-    installed_in themes "$gtk" && gsettings set "$GS_SCHEMA" gtk-theme "$gtk"
-    installed_in icons "$icon" && gsettings set "$GS_SCHEMA" icon-theme "$icon"
-    installed_in icons "$cursor" && gsettings set "$GS_SCHEMA" cursor-theme "$cursor"
-    [[ -n "$scheme" ]] && gsettings set "$GS_SCHEMA" color-scheme "$scheme"
+    if installed_in themes "$gtk"; then gs_set gtk-theme "$gtk"; fi
+    if installed_in icons "$icon"; then gs_set icon-theme "$icon"; fi
+    if installed_in icons "$cursor"; then gs_set cursor-theme "$cursor"; fi
+    if [[ -n "$scheme" ]]; then gs_set color-scheme "$scheme"; fi
     return 0
 }
 
@@ -181,7 +196,7 @@ apply_kvantum() {
     mkdir -p "$kv_dir"
     sed '1{/^\$HOME\//d}' "$dir/kvantum/kvantum.theme" > "$kv_dir/$name.svg"
     sed '1{/^\$HOME\//d}' "$dir/kvantum/kvconfig.theme" > "$kv_dir/$name.kvconfig"
-    kvantummanager --set "$name" > /dev/null 2>&1 || echo "⚠️  kvantummanager could not select $name" >&2
+    kvantummanager --set "$name" > /dev/null 2>&1 || warn "kvantummanager could not select $name"
 }
 
 kitty_reload() { if have pkill; then pkill -USR1 -x kitty || true; fi; }
@@ -194,7 +209,8 @@ apply_kitty() {
     sed '1{/|/d}' "$dir/kitty.theme" | grep -vE '^[[:space:]]*(#|$)' > "$KITTY_THEME.tmp" || true
     mv "$KITTY_THEME.tmp" "$KITTY_THEME"
     if ! grep -qxF "include qs-theme.conf" "$KITTY_DIR/kitty.conf"; then
-        printf '\n%s\ninclude qs-theme.conf\n' "$KITTY_MARK" >> "$KITTY_DIR/kitty.conf"
+        printf '\n%s\ninclude qs-theme.conf\n' "$KITTY_MARK" >> "$KITTY_DIR/kitty.conf" \
+            || warn "Could not add the theme include to kitty.conf"
     fi
     kitty_reload
 }
@@ -218,16 +234,18 @@ cmd_restore() {
         printf '%s\n' "# empty: no HyDE theme active (kitty.conf colors apply)" > "$KITTY_THEME"
         kitty_reload
     fi
-    [[ -f "$ORIG_FILE" ]] || { echo "Nothing to restore"; return 0; }
+    # Nothing was applied before (matugen users who never picked a HyDE theme): stay quiet.
+    [[ -f "$ORIG_FILE" ]] || return 0
     local key value
     while IFS='=' read -r key value; do
         case "$key" in
             gs:*)    if have gsettings && [[ -n "$value" ]]; then
                          # gsettings get quotes strings ('Name'); set takes the bare value.
-                         value="${value#\'}"; gsettings set "$GS_SCHEMA" "${key#gs:}" "${value%\'}"
+                         value="${value#\'}"; gs_set "${key#gs:}" "${value%\'}"
                      fi ;;
-            kv:theme) if have kvantummanager && [[ -n "$value" ]]; then
-                          kvantummanager --set "$value" > /dev/null 2>&1 || true
+            kv:theme) if [[ -z "$value" ]]; then rm -f "$KV_CONFIG"
+                      elif have kvantummanager; then
+                          kvantummanager --set "$value" > /dev/null 2>&1 || warn "kvantummanager could not select $value"
                       fi ;;
             hypr:rounding) hypr_eval "{ decoration = { rounding = $value } }" ;;
             hypr:*)  hypr_eval "{ general = { col = { ${key#hypr:} = $value } } }" ;;
