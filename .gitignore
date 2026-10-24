@@ -1,5 +1,6 @@
 config/*
 Components/Theme.qml
+lockscreen/palette.json
 AGENTS.md
 scripts/lyricsgenius/*
 scripts/utils/*

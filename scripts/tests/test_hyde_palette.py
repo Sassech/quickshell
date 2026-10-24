@@ -5,6 +5,7 @@ Run from the repo root:
 """
 import importlib.util
 import io
+import json
 import os
 import sys
 import tempfile
@@ -339,6 +340,28 @@ class CliTest(ThemeDirCase):
         self.assertEqual(code, 0, err)
         self.assertIn('"#11111B"', qml.read_text())
         self.assertIn("rgba(CBA6F7CC)", lock.read_text())
+
+    def test_writes_palette_json_when_requested(self):
+        theme_dir = self.write(FILES)
+        out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        paths = [str(out_dir / n) for n in ("Theme.qml", "hyprlock.conf", "palette.json")]
+        code, out, err = self.run_main(["--hyde-theme", theme_dir, *paths])
+        self.assertEqual(code, 0, err)
+        self.assertIn("palette.json written", out)
+        data = json.loads((out_dir / "palette.json").read_text())
+        self.assertEqual(set(data), set(pm.ROLE_NAMES))
+        self.assertEqual(data["accent"], "#CBA6F7")
+        self.assertEqual(data["_bg"], "#11111B")
+        self.assertFalse((out_dir / "palette.json.tmp").exists())
+
+    def test_no_palette_json_by_default(self):
+        theme_dir = self.write(FILES)
+        out_dir = Path(tempfile.mkdtemp(dir=self._tmp.name))
+        code, out, err = self.run_main(["--hyde-theme", theme_dir, str(out_dir / "Theme.qml"),
+                                        str(out_dir / "hyprlock.conf")])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("palette.json", out)
+        self.assertEqual(sorted(p.name for p in out_dir.iterdir()), ["Theme.qml", "hyprlock.conf"])
 
     def test_all_missing_exits_nonzero_and_keeps_theme(self):
         empty = Path(tempfile.mkdtemp(dir=self._tmp.name))
