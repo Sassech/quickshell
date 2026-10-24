@@ -17,7 +17,7 @@ PanelWindow {
     property real cardHeightFactor: 0.65
     property int cardRadius: 14
     property color cardColor: Theme.cardBg3
-    property color cardBorderColor: Qt.rgba(1, 1, 1, 0.06)
+    property color cardBorderColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
     property int cardBorderWidth: 1
     property bool cardClip: false
 
