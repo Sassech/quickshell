@@ -57,6 +57,11 @@ PanelWindow {
         script: "gamemode.sh"
     }
 
+    CcScriptToggleController {
+        id: nightLightCtrl
+        script: "nightlight.sh"
+    }
+
     CcAudioController {
         id: audioCtrl
         panelVisible: root.visible
@@ -221,6 +226,7 @@ PanelWindow {
             langCtrl.warmUp()
             animCtrl.refresh()
             gameModeCtrl.refresh()
+            nightLightCtrl.refresh()
             root._pwRev++
             root._btRev++
             Qt.callLater(function() { ccCard.forceActiveFocus() })
@@ -299,11 +305,14 @@ PanelWindow {
                     micVolume:    root.micVolume
                     micMuted:     root.micMuted
                     brightness:   root.brightness
+                    nightLightOn:    nightLightCtrl.on
+                    nightLightError: nightLightCtrl.error
                     onSetMasterVolume: v => root.setMasterVolume(v)
                     onToggleMasterMute: root.toggleMasterMute()
                     onSetMicVol: v => root.setMicVol(v)
                     onToggleMicMute: root.toggleMicMute()
                     onSetBrightness: v => root.setBrightness(v)
+                    onToggleNightLight: nightLightCtrl.toggle()
                 }
 
                 Item { width: parent.width; height: 8 }
