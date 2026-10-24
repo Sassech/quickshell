@@ -16,14 +16,14 @@ check() {
 BIN="$WORK/bin" LOG="$WORK/calls.log"
 mkdir -p "$BIN"
 printf '#!/usr/bin/env bash\necho "notify-send $*" >> "$CALL_LOG"\n' > "$BIN/notify-send"
-printf '#!/usr/bin/env bash\necho "systemd-run $*" >> "$CALL_LOG"\n' > "$BIN/systemd-run"
-# `systemctl --user is-active` answers from $TIMER_ACTIVE (1 = the critical timer is armed).
-cat > "$BIN/systemctl" <<'EOF'
+printf '#!/usr/bin/env bash\necho "systemctl $*" >> "$CALL_LOG"\n' > "$BIN/systemctl"
+# systemd-run fails when $RUN_FAIL=1; date prints $FAKE_NOW so the suspend delay is testable.
+cat > "$BIN/systemd-run" <<'EOF'
 #!/usr/bin/env bash
-echo "systemctl $*" >> "$CALL_LOG"
-if [[ "$*" == *is-active* ]]; then [[ "${TIMER_ACTIVE:-0}" == 1 ]]; exit; fi
-exit 0
+echo "systemd-run $*" >> "$CALL_LOG"
+[[ "${RUN_FAIL:-0}" != 1 ]] || { echo "Failed to start transient timer unit: Unit qs-battery-critical.timer already exists." >&2; exit 1; }
 EOF
+printf '#!/usr/bin/env bash\necho "${FAKE_NOW:-1000}"\n' > "$BIN/date"
 chmod +x "$BIN"/*
 export PATH="$BIN:$PATH" CALL_LOG="$LOG" BATTERY_NOTIFY_STATE="$WORK/state"
 
@@ -56,11 +56,12 @@ check "the critical warning is urgent" grep -q '^notify-send .*-u critical' "$LO
 check "the critical warning does not also send a low warning" test "$(grep -c '^notify-send' "$LOG")" -eq 1
 check "at 5% it arms a 120 s suspend timer" grep -q '^systemd-run --user --unit=qs-battery-critical --on-active=120 .*idle-suspend.sh' "$LOG"
 
-TIMER_ACTIVE=1 run Discharging 4
-check "with the timer armed it does not arm a second one" bash -c '! grep -q "^systemd-run" "$1"' _ "$LOG"
+FAKE_NOW=1060 run Discharging 4
+check "while the timer is pending it does not arm a second one" bash -c '! grep -q "^systemd-run" "$1"' _ "$LOG"
 
-TIMER_ACTIVE=0 run Discharging 3
-check "after a resume (timer gone) it arms the suspend again" grep -q '^systemd-run' "$LOG"
+FAKE_NOW=1200 run Discharging 3
+check "after the timer fired (resume at 3%) it arms the suspend again" grep -q '^systemd-run' "$LOG"
+check "re-arming clears the elapsed timer first" grep -q '^systemctl --user stop qs-battery-critical.timer' "$LOG"
 
 run Charging 6
 check "plugging in cancels the suspend timer" grep -q '^systemctl --user stop qs-battery-critical.timer' "$LOG"
@@ -87,6 +88,20 @@ check "a full battery is announced only once" no_notify
 run Discharging 99
 run Discharging 20
 check "a new discharge warns at 20% again" notified "Battery low"
+
+rm -f "$BATTERY_NOTIFY_STATE"
+run Discharging 50
+RUN_FAIL=1 run Discharging 5 2> "$WORK/err"
+check "when the timer cannot be armed it says suspend is not scheduled" notified "could not be scheduled"
+check "when the timer cannot be armed it reports why on stderr" grep -q "already exists" "$WORK/err"
+run Discharging 4
+check "after a failed arm it tries again on the next change" grep -q '^systemd-run' "$LOG"
+run Full 100
+check "going from discharging straight to full cancels the suspend timer" grep -q '^systemctl --user stop qs-battery-critical.timer' "$LOG"
+
+printf 'garbage\n' > "$BATTERY_NOTIFY_STATE"
+run Discharging 20
+check "a corrupt state file starts over and still warns" notified "Battery low"
 
 run Discharging abc; rc=$?
 check "a non-numeric percentage is a usage error (exit 2)" test "$rc" -eq 2
