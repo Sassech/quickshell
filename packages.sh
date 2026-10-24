@@ -75,11 +75,11 @@ fi
 LOG_FILE="${LOG_FILE:-/tmp/quickshell-install.log}"
 
 # ── Packages where binary name == dnf package name ────────────────────────────
-# swww=wallpaper daemon, matugen=Material You colors, cava=audio visualizer,
+# awww=wallpaper daemon (Fedora 44 name of swww), matugen=Material You colors, cava=audio visualizer,
 # grim/slurp=screenshot, brightnessctl=backlight,
 # curl=HTTP client, kitty=terminal, jq=JSON parsing in helper scripts
 SIMPLE_PKGS=(
-  swww
+  awww
   mpvpaper
   matugen
   cava
