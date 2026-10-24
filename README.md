@@ -41,6 +41,7 @@ Shell para compositor Wayland Quickshell con entorno de escritorio estilo Hyprla
 - **Modales informativos**: Detalles del sistema, monitorización en vivo
 - **Notificaciones**: Música, WiFi, sistema, clima
 - **Avisos de batería**: baja (20%, cada 5% menos), crítica (5%, suspende a los 2 min si sigue descargando), desenchufar (80%) y carga completa (`scripts/battery-notify.sh`)
+- **Presets de animación de Hyprland**: Default, Popin Soft (end4), macOS, Fast y Disabled, elegibles en Centro de Control → Animations o con `scripts/animations.sh set <id>`; la elección se guarda en `config/animation-preset` y `~/.config/hypr/config/animations.lua` la carga al iniciar
 - **Portapapeles**: Historial con cliphist
 - **Clima**: Integración con Open-Meteo API
 - **Calendario**: Vista de fecha
@@ -57,6 +58,7 @@ quickshell/
 ├── Modals/             # Ventanas superpuestas (WeatherModal.qml, ControlCenter.qml)
 │   ├── cc/             # Controladores y paneles del Centro de Control
 │   └── overlays/       # OverlayWindow y overlays del sistema
+├── hypr/animations/    # Presets de animación de Hyprland (Lua)
 ├── scripts/            # Scripts backend (Bash/Python)
 ├── config/             # Archivos de configuración JSON
 ├── packages.sh         # Instalador de dependencias (Fedora/dnf)

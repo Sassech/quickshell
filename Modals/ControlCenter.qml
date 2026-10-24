@@ -26,7 +26,7 @@ PanelWindow {
     property var    _confirmCmd:   []
 
     property int    _btRev: 0
-    property string _activePanel: ""   // "wifi" | "bluetooth" | "audio" | "power" | "battery" | "language" | ""
+    property string _activePanel: ""   // "wifi" | "bluetooth" | "audio" | "power" | "battery" | "language" | "animations" | ""
     property bool   _audioShowSources: true
 
     // DECISIÓN: los controllers se instancian eager, NO dentro de un Loader (el trabajo pesado ya está gateado internamente; un Loader rompería
@@ -46,6 +46,10 @@ PanelWindow {
 
     CcLanguageController {
         id: langCtrl
+    }
+
+    CcAnimationsController {
+        id: animCtrl
     }
 
     CcAudioController {
@@ -210,6 +214,7 @@ PanelWindow {
         if (visible) {
             brightnessCtrl.refresh()
             langCtrl.warmUp()
+            animCtrl.refresh()
             root._pwRev++
             root._btRev++
             Qt.callLater(function() { ccCard.forceActiveFocus() })
@@ -314,6 +319,7 @@ PanelWindow {
                     defaultSink:          root.defaultSink
                     langLayout:           root._langLayout
                     langLocale:           root._langLocale
+                    animPresetName:       animCtrl.currentName
                     powerLabelFn:         root._powerLabel
                     powerIconFn:          root._powerIcon
                     fmtTimeFn:            root._fmtTime
@@ -346,6 +352,7 @@ PanelWindow {
                         root._activePanel = "language"
                         root.langRefresh()
                     }
+                    onOpenAnimations: root._activePanel = "animations"
                 }
 
                 Item { width: parent.width; height: 8 }
@@ -419,6 +426,11 @@ PanelWindow {
         langTab:         root._langTab
         langSearch:      root._langSearch
 
+        animPresets: animCtrl.presets
+        animCurrent: animCtrl.current
+        animBusy:    animCtrl.busy
+        animError:   animCtrl.error
+
         onClosePanel: {
             if (root._activePanel === "bluetooth") {
                 if (root._btAdapter) {
@@ -483,6 +495,7 @@ PanelWindow {
         onLangSetLocale: (value) => {
             langCtrl.setLocale(value)
         }
+        onAnimSetPreset: (id) => animCtrl.setPreset(id)
     }
 
     Rectangle {

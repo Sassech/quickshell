@@ -9,7 +9,7 @@ Item {
     id: root
 
     // Inputs desde ControlCenter
-    required property string activePanel          // "wifi"|"bluetooth"|"audio"|"power"|"battery"|"language"|""
+    required property string activePanel          // "wifi"|"bluetooth"|"audio"|"power"|"battery"|"language"|"animations"|""
 
     required property var    nmWifiDev
     required property bool   wifiRadioOn
@@ -61,6 +61,11 @@ Item {
     required property string langTab
     required property string langSearch
 
+    required property var    animPresets
+    required property string animCurrent
+    required property bool   animBusy
+    required property string animError
+
     signal closePanel()
 
     // WiFi signals
@@ -106,6 +111,9 @@ Item {
     signal langSearchQuery(string query)
     signal langSetLayout(string code)
     signal langSetLocale(string value)
+
+    // Animation signals
+    signal animSetPreset(string id)
 
     // Visibilidad
     visible: root.activePanel !== ""
@@ -305,6 +313,21 @@ Item {
                     onSearchChanged: (q)    => root.langSearchQuery(q)
                     onSetLayout: (code)     => root.langSetLayout(code)
                     onSetLocale: (value)    => root.langSetLocale(value)
+                }
+            }
+        }
+
+        // Animations Panel
+        Loader {
+            active: root.activePanel === "animations"
+            sourceComponent: Component {
+                CcAnimationsPanel {
+                    presets: root.animPresets
+                    current: root.animCurrent
+                    busy:    root.animBusy
+                    error:   root.animError
+                    onCloseRequested:   root.closePanel()
+                    onSetPreset: (id) => root.animSetPreset(id)
                 }
             }
         }
