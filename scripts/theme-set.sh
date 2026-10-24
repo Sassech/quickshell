@@ -56,10 +56,13 @@ apply_source() {
 
 sync_desktop() {
     local src="$1" dir
-    if [[ "$src" == hyde:* ]] && dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}" 2> /dev/null); then
+    if [[ "$src" != hyde:* ]]; then
+        bash "$DESKTOP_SCRIPT" restore || echo "⚠️  Desktop settings not fully restored" >&2
+    elif dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}" 2> /dev/null); then
         bash "$DESKTOP_SCRIPT" apply "$dir" || echo "⚠️  Desktop theme not fully applied" >&2
     else
-        bash "$DESKTOP_SCRIPT" restore || echo "⚠️  Desktop settings not fully restored" >&2
+        # Never fall back to restore here: it would drop the settings saved before HyDE.
+        echo "⚠️  HyDE theme '${src#hyde:}' not found; desktop settings left as they are" >&2
     fi
 }
 

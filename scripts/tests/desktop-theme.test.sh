@@ -167,7 +167,7 @@ export HOME="$WORK/home2"
 mkdir -p "$HOME/.config/kitty"
 printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
 bash "$SCRIPT" apply "$THEME" > /dev/null 2>&1
-check "apply records that no Kvantum config existed" grep -qx "kv:theme=" "$HOME/.config/quickshell/config/desktop-theme.orig"
+check "apply records that no Kvantum config existed" grep -qx "kv:absent=" "$HOME/.config/quickshell/config/desktop-theme.orig"
 bash "$SCRIPT" restore > /dev/null 2>&1
 check "restore removes the Kvantum config apply created" test ! -e "$HOME/.config/Kvantum/kvantum.kvconfig"
 
@@ -189,5 +189,60 @@ rm -f "$HOME/.config/kitty/qs-theme.conf"
 bash "$SCRIPT" apply "$KONLY" > /dev/null 2>&1
 check "a theme without hypr.theme exits 0" test $? -eq 0
 check "a theme without hypr.theme still themes kitty" grep -qx "background #1E1E2E" "$HOME/.config/kitty/qs-theme.conf"
+
+# ── Downloaded theme values never reach Lua or kitty as code ─────────────────
+export HOME="$WORK/home4"
+mkdir -p "$HOME/.config/kitty"
+printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
+BAD="$WORK/Bad"
+mkdir -p "$BAD"
+cat > "$BAD/hypr.theme" <<'EOF'
+general {
+    col.active_border = rgba(")..os.execute("touch_pwned")..(") 45deg
+    col.inactive_border = rgba(11223344) 1);os.exit(0--deg
+}
+EOF
+printf 'background #101010\nshell /bin/evil\ninclude /tmp/evil.conf\ncolor1 #ff0000\n' > "$BAD/kitty.theme"
+: > "$LOG"
+bash "$SCRIPT" apply "$BAD" > /dev/null 2>&1
+check "a non-hex border color is never evaluated" bash -c '! grep -q "os\." "$1"' _ "$LOG"
+check "a non-numeric angle is never evaluated" bash -c '! grep -q "exit" "$1"' _ "$LOG"
+check "kitty keeps color lines" grep -qx "color1 #ff0000" "$HOME/.config/kitty/qs-theme.conf"
+check "kitty drops non-color options" bash -c '! grep -qE "^(shell|include)" "$1"' _ "$HOME/.config/kitty/qs-theme.conf"
+
+# ── restore keeps the saved settings when a step fails ────────────────────────
+export HOME="$WORK/home5"
+mkdir -p "$HOME/.config/kitty" "$HOME/.config/Kvantum"
+printf 'include ./kitty-themes/Rose.conf\n' > "$HOME/.config/kitty/kitty.conf"
+printf '[General]\n# no theme line yet\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
+bash "$SCRIPT" apply "$THEME" > /dev/null 2>&1
+printf '[General]\n# no theme line yet\n' > "$HOME/.config/Kvantum/kvantum.kvconfig"
+out="$(GS_FAIL=gtk-theme bash "$SCRIPT" restore 2>&1)"
+check "a failed restore step is reported" grep -q "could not set gtk-theme" <<< "$out"
+check "a failed restore keeps the saved settings" test -f "$HOME/.config/quickshell/config/desktop-theme.orig"
+bash "$SCRIPT" restore > /dev/null 2>&1
+check "a Kvantum config that existed before apply is kept" test -f "$HOME/.config/Kvantum/kvantum.kvconfig"
+
+# ── Installed themes skip re-reading the archives (login re-apply) ────────────
+CORRUPT="$WORK/Corrupt"
+mkdir -p "$CORRUPT/Source"
+cp "$THEME/hypr.theme" "$CORRUPT/"
+printf 'not a tarball' > "$CORRUPT/Source/Gtk_Broken.tar.gz"
+out="$(bash "$SCRIPT" apply "$CORRUPT" 2>&1)"
+check "archives are not read when the named themes are installed" bash -c '! grep -qiE "unreadable|extract" <<< "$1"' _ "$out"
+
+# ── theme-set.sh: a HyDE source whose path lookup fails restores nothing ──────
+export HOME="$WORK/home6"
+QS="$HOME/.config/quickshell/scripts"
+mkdir -p "$QS"
+cp "$(dirname "$SCRIPT")/theme-set.sh" "$QS/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$QS/wallpaper-set.sh"
+printf '#!/usr/bin/env bash\n[[ "$1" == path ]] && exit 1\nexit 0\n' > "$QS/hyde-theme.sh"
+printf '#!/usr/bin/env bash\necho "desktop $*" >> "$CALL_LOG"\n' > "$QS/desktop-theme.sh"
+: > "$LOG"
+bash "$QS/theme-set.sh" hyde Gone > /dev/null 2>&1
+check "a failed path lookup does not restore the desktop" bash -c '! grep -q "desktop restore" "$1"' _ "$LOG"
+bash "$QS/theme-set.sh" matugen > /dev/null 2>&1
+check "matugen still restores the desktop" grep -qx "desktop restore" "$LOG"
 
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
