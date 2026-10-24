@@ -47,8 +47,9 @@ fi
 
 # Slow path: no owner accepted it — start the lockscreen config detached
 # (unless one is already coming up), then fan out again with a bound wait.
-# Bracket idiom `[l]ockscreen` avoids pgrep matching its own command line.
-if ! pgrep -f "[l]ockscreen" >/dev/null 2>&1; then
+# Exact command-line match: a loose "lockscreen" pattern also matched editors
+# or shells mentioning the path and then never started the locker.
+if ! pgrep -fx "$QS_BIN -p $LOCKSCREEN_DIR" >/dev/null 2>&1; then
     setsid "$QS_BIN" -p "$LOCKSCREEN_DIR" >/dev/null 2>&1 < /dev/null &
 fi
 
