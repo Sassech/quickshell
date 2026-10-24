@@ -22,8 +22,12 @@ echo "nmcli $*" >> "$CALL_LOG"
 case "$*" in
     *"dev wifi list"*) printf '%s:%s\n' "${NM_SECURITY-WPA2}" "$NM_SSID" ;;
     *"-f DEVICE,TYPE dev"*) printf 'p2p-dev-wlo1:wifi-p2p\nwlo1:wifi\n' ;;
-    *"connection edit"*) sed 's/^/edit< /' >> "$CALL_LOG" ;;
-    *"802-11-wireless-security.psk"*) echo "s3cret" ;;
+    *"connection edit"*) while IFS= read -r l; do
+                             echo "edit< $l" >> "$CALL_LOG"
+                             [[ -z "${NM_REJECT:-}" && "$l" == "set wifi-sec.psk "* ]] && printf '%s' "${l#set wifi-sec.psk }" > "$CALL_LOG.psk"
+                         done ;;
+    *"wifi-sec.psk"*) printf '%s' "${@: -1}" > "$CALL_LOG.psk" ;;
+    *"802-11-wireless-security.psk"*) if [[ -f "$CALL_LOG.psk" ]]; then cat "$CALL_LOG.psk"; echo; else echo "s3cret"; fi ;;
 esac
 exit 0
 EOF
@@ -39,7 +43,7 @@ echo "wifi.sh"
 # The SSID is data, never shell code.
 EVIL='x$(touch '"$WORK"'/pwned)`touch '"$WORK"'/pwned2`'
 export NM_SSID="$EVIL"
-: > "$LOG"
+: > "$LOG"; rm -f "$LOG.psk"
 printf 'hunter22\n' | bash "$SCRIPT" connect "$EVIL" > /dev/null 2>&1
 check "connect exits 0" test $? -eq 0
 check "a hostile SSID never runs code" test ! -e "$WORK/pwned" -a ! -e "$WORK/pwned2"
@@ -47,6 +51,25 @@ check "the password never reaches argv" bash -c '! grep "^nmcli" "$1" | grep -q 
 check "the password is set through nmcli's stdin" grep -qx "edit< set wifi-sec.psk hunter22" "$LOG"
 check "WPA2 uses wpa-psk" grep -q "wifi-sec.key-mgmt wpa-psk" "$LOG"
 check "connects on the wifi device, not p2p" grep -q "ifname wlo1" "$LOG"
+
+check "the profile is created with autoconnect off" grep -q "^nmcli connection add .*autoconnect no" "$LOG"
+check "autoconnect is enabled once the password is stored" grep -q "connection.autoconnect yes" "$LOG"
+
+# A password NetworkManager does not keep (e.g. shorter than 8 chars) leaves no profile behind.
+export NM_SSID="Short"
+: > "$LOG"; printf 'nope' > "$LOG.psk"
+out="$(printf 'abc\n' | NM_REJECT=1 bash "$SCRIPT" connect Short)"
+code=$?
+check "a rejected password exits 1" test "$code" -eq 1
+check "a rejected password is explained in Spanish" test "$out" = "Contraseña no válida para Short"
+check "a rejected password deletes the half-built profile" test "$(grep -c "connection delete id Short" "$LOG")" -eq 2
+check "a rejected password never brings the profile up" bash -c '! grep -q "connection up" "$1"' _ "$LOG"
+
+# The editor trims surrounding spaces, so such a passphrase is kept intact through modify.
+export NM_SSID="Spaces"
+: > "$LOG"; rm -f "$LOG.psk"
+printf ' pad me \n' | bash "$SCRIPT" connect Spaces > /dev/null 2>&1
+check "a passphrase with surrounding spaces is stored verbatim" test "$(cat "$LOG.psk")" = " pad me "
 
 export NM_SSID="Home"
 : > "$LOG"
@@ -61,13 +84,15 @@ check "an open network sets no security" bash -c '! grep -q "key-mgmt" "$1"' _ "
 : > "$LOG"
 out="$(printf '\n' | NM_SECURITY=WPA2 bash "$SCRIPT" connect Home 2>&1)"
 check "a secured network without password exits 1" test $? -eq 1
-check "a missing password is explained" grep -qi "password" <<< "$out"
+check "a missing password is explained" test "$out" = "Se requiere contraseña para Home"
 
+: > "$LOG"
 out="$(printf 'x\n' | NM_SECURITY="WPA2 802.1X" bash "$SCRIPT" connect Home 2>&1)"
 check "an enterprise network exits 1" test $? -eq 1
 check "an enterprise network is explained" grep -q "802.1X" <<< "$out"
+check "the scan reuses cached results" grep -q "dev wifi list --rescan no" "$LOG"
 
-: > "$LOG"
+: > "$LOG"; rm -f "$LOG.psk"
 bash "$SCRIPT" copy "$EVIL" > /dev/null 2>&1
 check "copy exits 0" test $? -eq 0
 check "copy pipes the password into wl-copy" grep -qx "clip< s3cret" "$LOG"
