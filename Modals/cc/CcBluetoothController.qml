@@ -43,15 +43,15 @@ QtObject {
     // qmllint enable unresolved-type
     property bool btPowered: btAdapter ? btAdapter.enabled : false
 
-    // Bluetooth.devices expone SOLO los dispositivos actualmente conectados
+    // Bluetooth.devices lists every known device (paired ones too), so filter
+    // on .connected like BluetoothWidget does; a no-op if only connected ones are listed.
     // qmllint disable unresolved-type
-    property int btConnectedCount: Bluetooth.devices.values.length
+    readonly property var _btConnected: Bluetooth.devices.values.filter(d => d.connected)
     // qmllint enable unresolved-type
+    property int btConnectedCount: _btConnected.length
 
     readonly property string btFirstConnectedName: {
-        // qmllint disable unresolved-type
-        const devs = Bluetooth.devices.values
-        // qmllint enable unresolved-type
+        const devs = root._btConnected
         if (devs.length === 0) return ""
         const d = devs[0]
         return d.name || d.deviceName || d.address || ""
