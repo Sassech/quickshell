@@ -142,6 +142,29 @@ QmModalBase {
         // qmllint enable signal-handler-parameters
     }
 
+    // Borra una sola entrada de cliphist y la saca de la lista sin recargar todo
+    Process {
+        id: deleteProc
+        property string _id: ""
+
+        function deleteEntry(id) {
+            if (deleteProc.running) return
+            deleteProc._id = id
+            deleteProc.command = [Paths.scripts + "/qs-helper/qs-helper", "clipboard-delete", id]
+            deleteProc.running = true
+        }
+
+        // qmllint disable signal-handler-parameters
+        onExited: function(exitCode) {
+            if (exitCode !== 0) return
+            root.allEntries = root.allEntries.filter(e => e.id !== deleteProc._id)
+            root.entryCount = root.allEntries.length
+            root.countChanged(root.entryCount)
+            root.updateDisplay()
+        }
+        // qmllint enable signal-handler-parameters
+    }
+
     // Timer para cerrar modal después de copiar
     Timer {
         id: delayClose
@@ -412,6 +435,30 @@ QmModalBase {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             copyProc.copyEntry(row.model.id)
+                        }
+                    }
+
+                    // Borrar solo esta entrada (encima del rowMa para recibir el click)
+                    Rectangle {
+                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        width: 26; height: 26; radius: 7
+                        visible: rowMa.containsMouse || delMa.containsMouse
+                        color: delMa.containsMouse ? Theme.surface4 : Theme.surface3
+                        Behavior on color { ColorAnimation { duration: 100 } }
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "󰆴"
+                            font.pixelSize: 12
+                            color: delMa.containsMouse ? Theme.error : Theme.muted2
+                        }
+
+                        MouseArea {
+                            id: delMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: deleteProc.deleteEntry(row.model.id)
                         }
                     }
                 }
