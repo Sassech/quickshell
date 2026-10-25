@@ -228,16 +228,11 @@ def hyde_palette(theme_dir):
     term_bg = _first(k("background"), waybar.get("main-bg"), rofi.get("main-bg"), "#141318")
     bg = _first(waybar.get("main-bg"), rofi.get("main-bg"), term_bg)
     text = _first(k("foreground"), waybar.get("main-fg"), rofi.get("main-fg"), "#E6E1E9")
-    black = _first(k("color0"), mix(term_bg, text, 0.25))
-    # Surfaces climb from the terminal background toward color0.
-    surfaces = [mix(term_bg, black, t) for t in (0.15, 0.30, 0.45, 0.60, 0.75)]
-    # A bar color closer to the text than the terminal background (Nordic-Blue's mid
-    # blue, Rose-Pine's raised base) is still the theme's look, as HyDE's own bar shows,
-    # so it stays _bg. The surfaces (the chips inside each bar island) then step from
-    # it toward the terminal background: they stand out from the island and the text
-    # gains contrast on them instead of losing it.
-    if contrast(text, surfaces[1]) > contrast(text, bg):
-        surfaces = [mix(bg, term_bg, t) for t in (0.25, 0.40, 0.55, 0.65, 0.75)]
+    # Surfaces are the island color (_bg) with a little of the text over it, like a
+    # translucent layer: cards and chips keep the island's tone instead of bringing
+    # the terminal background's (HyDE draws its modules on the bar color itself). The
+    # last step stays small enough for text to read on a mid-tone bar (Nordic-Blue).
+    surfaces = [mix(bg, text, t) for t in (0.03, 0.06, 0.09, 0.12, 0.14)]
     # Text roles are checked against the base and the lightest card they sit on.
     backs = (bg, surfaces[-1])
     text = readable(text, backs, 4.5)
@@ -404,6 +399,7 @@ QtObject {{
     readonly property color hover2:         Qt.rgba(1, 1, 1, 0.20)
     readonly property color surfaceHover:   Qt.rgba(1, 1, 1, 0.08)   // alias for hover — used by TrayIcon hover state
     readonly property color borderSubtle:   Qt.rgba(1, 1, 1, 0.12)   // subtle border — used by TrayIcon tooltip
+    readonly property color chipHover:      Qt.rgba(text.r, text.g, text.b, 0.10)   // bar module hover; modules are transparent on their island (HyDE)
 
     // ── Design tokens (radius, type, spacing) ─────────────────────────────
 {render_tokens(palette.radius)}
