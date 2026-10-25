@@ -145,8 +145,8 @@ def gtk4_base(css):
         if os.path.islink(css):
             base = os.path.realpath(css)
         else:
-            base = os.path.join(state_dir(), "gtk4-base.css")
-            os.makedirs(state_dir(), exist_ok=True)
+            # Kept next to gtk.css so its own relative @imports still resolve.
+            base = os.path.join(os.path.dirname(css), "quickshell-base.css")
             shutil.copyfile(css, base)
         write_atomic(record, base + "\n")
     base = (read_text(record) or "").strip()
@@ -185,7 +185,10 @@ def cava_gradient(p):
 
 def signal_cava():
     """SIGUSR2 makes a running cava reload its colors."""
-    subprocess.run(["pkill", "-USR2", "-x", "cava"], capture_output=True, check=False)
+    try:
+        subprocess.run(["pkill", "-USR2", "-x", "cava"], capture_output=True, check=False)
+    except OSError:
+        pass  # no pkill: cava picks the colors up on its next start
 
 
 def apply_cava(p):
@@ -196,8 +199,12 @@ def apply_cava(p):
             raise OSError(f"cannot read {conf}")
         return None  # cava never ran: nothing to theme
     # A later [color] section overrides the user's keys; the user's own stays above.
+    # Only our block is dropped; anything the user wrote after it stays.
     if CAVA_BEGIN in text:
-        text = text[:text.index(CAVA_BEGIN)]
+        start = text.index(CAVA_BEGIN)
+        end = text.find(CAVA_END, start)
+        rest = text[end + len(CAVA_END):].lstrip("\n") if end != -1 else ""
+        text = text[:start] + rest
     block = [CAVA_BEGIN, "[color]", "gradient = 1", "gradient_count = 8"]
     block += [f"gradient_color_{i} = '{c}'" for i, c in enumerate(cava_gradient(p), 1)]
     block.append(CAVA_END)
@@ -396,7 +403,13 @@ def apply_vscode(p):
         if not os.path.exists(orig):
             saved = {VSCODE_KEY: data[VSCODE_KEY]} if VSCODE_KEY in data else {}
             write_atomic(orig, json.dumps(saved, indent=2) + "\n")
-        data[VSCODE_KEY] = vscode_colors(p)
+        # The user's own customizations stay underneath; ours win on shared keys.
+        try:
+            with open(orig) as f:
+                mine = json.load(f).get(VSCODE_KEY)
+        except (OSError, ValueError, AttributeError):
+            mine = None
+        data[VSCODE_KEY] = {**(mine if isinstance(mine, dict) else {}), **vscode_colors(p)}
         new = json.dumps(data, indent=json_indent(text), ensure_ascii=False) + "\n"
         if new != text:
             edit_in_place(path, new)

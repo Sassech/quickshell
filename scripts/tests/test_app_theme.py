@@ -21,6 +21,7 @@ _SCRIPT = Path(__file__).resolve().parent.parent / "app-theme.py"
 _spec = importlib.util.spec_from_file_location("app_theme", _SCRIPT)
 at = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(at)
+REAL_SIGNAL_CAVA = getattr(at, "signal_cava", None)
 
 PALETTE = {
     "_bg": "#24283B", "surface1": "#282D42", "surface2": "#2D3248",
@@ -37,6 +38,8 @@ class HomeCase(unittest.TestCase):
     """A fake HOME with ~/.config, and a palette.json written from PALETTE."""
 
     def setUp(self):
+        # Never fall back to the real HOME: every path the script writes comes from these.
+        self.addCleanup(mock.patch.stopall)
         self._tmp = tempfile.TemporaryDirectory()
         self.home = Path(self._tmp.name)
         self.cfg = self.home / ".config"
@@ -47,7 +50,6 @@ class HomeCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.addCleanup(self._tmp.cleanup)
         self.pkill = mock.patch.object(at, "signal_cava", create=True).start()
-        self.addCleanup(mock.patch.stopall)
         self.palette_path = self.home / "palette.json"
         self.write_palette(PALETTE)
 
@@ -55,6 +57,8 @@ class HomeCase(unittest.TestCase):
         self.palette_path.write_text(json.dumps(roles))
 
     def run_main(self, *argv):
+        if os.environ.get("XDG_CONFIG_HOME") != str(self.cfg):
+            raise AssertionError("refusing to run outside the fake HOME")
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             code = at.main(list(argv))
@@ -167,10 +171,11 @@ class Gtk4Test(HomeCase):
         self.assertEqual(self.defines()["accent_bg_color"], "#112233")
 
     def test_regular_file_is_kept_and_imported(self):
-        self.css.write_text("/* mine */\n")
+        self.css.write_text('/* mine */\n@import url("colors.css");\n')
         self.apply()
-        kept = self.cfg / "quickshell/config/app-theme/gtk4-base.css"
-        self.assertEqual(kept.read_text(), "/* mine */\n")
+        # Same directory, so the user's relative imports still resolve.
+        kept = self.gtk / "quickshell-base.css"
+        self.assertEqual(kept.read_text(), '/* mine */\n@import url("colors.css");\n')
         self.assertIn(f'@import url("file://{kept}");', self.css.read_text())
 
     def test_new_user_theme_after_apply_becomes_the_base(self):
@@ -262,6 +267,24 @@ class CavaTest(HomeCase):
         self.apply()
         self.assertTrue(self.conf.is_symlink())
         self.assertIn(at.CAVA_BEGIN, real.read_text())
+
+    def test_user_lines_after_the_block_are_kept(self):
+        self.apply()
+        with self.conf.open("a") as f:
+            f.write("[eq]\n1 = 2\n")
+        self.apply()
+        text = self.conf.read_text()
+        self.assertTrue(text.startswith(CAVA_USER))
+        self.assertIn("[eq]\n1 = 2\n", text)
+        self.assertEqual(text.count(at.CAVA_BEGIN), 1)
+
+    def test_missing_pkill_does_not_fail_cava(self):
+        # Call the real signal_cava (saved before the HomeCase stub) with pkill missing.
+        with mock.patch.object(at, "signal_cava", REAL_SIGNAL_CAVA), \
+                mock.patch.object(at.subprocess, "run", side_effect=FileNotFoundError("pkill")):
+            code, _, err = self.apply()
+        self.assertEqual(code, 0, err)
+        self.assertIn(at.CAVA_BEGIN, self.conf.read_text())
 
     def test_file_mode_is_kept(self):
         self.conf.chmod(0o755)
@@ -434,6 +457,16 @@ class VscodeTest(HomeCase):
         self.assertEqual(json.loads(saved.read_text()), {"workbench.colorCustomizations": mine})
         data = json.loads(path.read_text())
         self.assertEqual(data["workbench.colorCustomizations"]["editor.background"], "#101010")
+
+    def test_user_only_customizations_are_kept_under_ours(self):
+        path = self.settings()
+        path.write_text(json.dumps({"workbench.colorCustomizations": {
+            "editor.background": "#000000", "minimap.background": "#123456"}}))
+        self.apply()
+        self.apply()
+        colors = json.loads(path.read_text())["workbench.colorCustomizations"]
+        self.assertEqual(colors["minimap.background"], "#123456")
+        self.assertEqual(colors["editor.background"], PALETTE["_bg"])
 
     def test_no_previous_customizations_are_saved_as_absent(self):
         path = self.settings()
