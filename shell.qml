@@ -565,6 +565,14 @@ ShellRoot {
         // mic: "mute" alterna el micrófono por defecto; audioOutput: "next" cicla la salida
         function mic(cmd: string): void { root._micCmd(cmd) }
         function audioOutput(cmd: string): void { root._audioOutputCmd(cmd) }
+        // dnd: on | off | toggle | status → devuelve el estado resultante
+        function dnd(cmd: string): string {
+            const c = (cmd ?? "").trim()
+            if (c === "on" || c === "off") NotifSettings.setDnd(c === "on")
+            else if (c === "toggle") NotifSettings.setDnd(!NotifSettings.dnd)
+            else if (c !== "status" && c !== "") return "usage: dnd on|off|toggle|status"
+            return NotifSettings.dnd ? "on" : "off"
+        }
         function brightness(cmd: string): void { root._brightnessCmd(cmd) }
     }
 
@@ -670,14 +678,24 @@ ShellRoot {
             const urgent   = notification.urgency === NotificationUrgency.Critical
             const category = root.classifyExternalNotification(notification, urgent)
 
-            // Historial siempre
-            notifHistory.insert(0, {
-                notifSummary: notification.summary ?? "",
-                notifBody:    notification.body    ?? "",
-                notifApp:     notification.appName ?? "",
-                notifIcon:    icon                 ?? "",
-                notifUrgent:  urgent
-            })
+            // Historial siempre; un duplicado de la entrada más reciente (misma app,
+            // título y cuerpo) suma al contador en vez de agregar otra fila.
+            const summary = notification.summary ?? ""
+            const body    = notification.body    ?? ""
+            const app     = notification.appName ?? ""
+            const last    = notifHistory.count > 0 ? notifHistory.get(0) : null
+            if (last && last.notifApp === app && last.notifSummary === summary && last.notifBody === body) {
+                notifHistory.setProperty(0, "notifCount", (last.notifCount ?? 1) + 1)
+            } else {
+                notifHistory.insert(0, {
+                    notifSummary: summary,
+                    notifBody:    body,
+                    notifApp:     app,
+                    notifIcon:    icon ?? "",
+                    notifUrgent:  urgent,
+                    notifCount:   1
+                })
+            }
             while (notifHistory.count > root._notifHistoryMax)
                 notifHistory.remove(notifHistory.count - 1)
             const tracked = notifServer.trackedNotifications.values
@@ -686,6 +704,8 @@ ShellRoot {
 
             const mode = urgent ? "popup" : root.getCategoryMode(category, "popup")
             if (mode !== "popup") return
+            // No molestar: solo las críticas siguen saliendo como popup.
+            if (NotifSettings.dnd && !urgent) return
             // notification.actions QList<NotificationAction*> (qmllint no resuelve genérico)
             // qmllint disable unresolved-type
             root.broadcastNotify(notification.summary, notification.body, icon, urgent, category === "media", notification.actions, root._getFocusedScreen())

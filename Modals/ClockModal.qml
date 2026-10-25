@@ -101,6 +101,46 @@ QmModalBase {
                         Layout.fillWidth: true
                     }
 
+                    // No molestar: oculta los popups (salvo críticos); el historial sigue llenándose.
+                    Rectangle {
+                        implicitWidth: dndRow.implicitWidth + 16
+                        implicitHeight: 28
+                        radius: 8
+                        Layout.rightMargin: 6
+                        color: NotifSettings.dnd
+                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, dndArea.containsMouse ? 0.30 : 0.20)
+                            : (dndArea.containsMouse ? Theme.surface4 : Theme.surface3)
+
+                        Behavior on color { ColorAnimation { duration: 100 } }
+
+                        MouseArea {
+                            id: dndArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            hoverEnabled: true
+                            onClicked: NotifSettings.setDnd(!NotifSettings.dnd)
+                        }
+
+                        Row {
+                            id: dndRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            Text {
+                                text: NotifSettings.dnd ? "󰂛" : "󰂚"
+                                font.pixelSize: 13
+                                color: NotifSettings.dnd ? Theme.accent : Theme.muted2
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: "No molestar"
+                                font.pixelSize: 11
+                                color: NotifSettings.dnd ? Theme.text : Theme.muted1
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+
                     Rectangle {
                         implicitWidth: 82
                         implicitHeight: 28
@@ -264,14 +304,40 @@ QmModalBase {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width - 42
 
-                                            Text {
-                                                text: notifItem.modelData.notifSummary ?? ""
-                                                color: Theme.text
-                                                font.pixelSize: 12
-                                                font.bold: true
+                                            Row {
                                                 width: parent.width
-                                                elide: Text.ElideRight
-                                                visible: text.length > 0
+                                                spacing: 6
+                                                visible: summaryText.text.length > 0
+
+                                                Text {
+                                                    id: summaryText
+                                                    text: notifItem.modelData.notifSummary ?? ""
+                                                    color: Theme.text
+                                                    font.pixelSize: 12
+                                                    font.bold: true
+                                                    width: Math.min(implicitWidth, parent.width - (countChip.visible ? countChip.width + 6 : 0))
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                // Duplicados agrupados (×N)
+                                                Rectangle {
+                                                    id: countChip
+                                                    visible: (notifItem.modelData.notifCount ?? 1) > 1
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    radius: 6
+                                                    implicitWidth: countText.implicitWidth + 10
+                                                    implicitHeight: 16
+                                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
+
+                                                    Text {
+                                                        id: countText
+                                                        anchors.centerIn: parent
+                                                        text: "×" + (notifItem.modelData.notifCount ?? 1)
+                                                        color: Theme.accent
+                                                        font.pixelSize: 10
+                                                        font.bold: true
+                                                    }
+                                                }
                                             }
 
                                             Text {
