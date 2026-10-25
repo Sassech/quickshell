@@ -22,6 +22,10 @@ Targets:
             that file exists.
     qtct    ~/.config/qt{5,6}ct/colors/quickshell.conf, selected (custom
             palette) in qt5ct.conf/qt6ct.conf when that file exists.
+    vscode  workbench.colorCustomizations in each existing Code, VSCodium and
+            Code - OSS settings.json (live, over any color theme). The previous
+            value is saved once under config/app-theme/; a settings.json with
+            comments is skipped with a warning, never rewritten.
 """
 import json
 import os
@@ -313,11 +317,94 @@ def apply_qtct(p):
     return "qt5ct/qt6ct"
 
 
+# ── VSCode ───────────────────────────────────────────────────────────────────
+VSCODE_PRODUCTS = ("Code", "VSCodium", "Code - OSS")
+VSCODE_KEY = "workbench.colorCustomizations"
+
+
+def vscode_colors(p):
+    return {
+        "foreground": p["text"], "focusBorder": p["accent"],
+        "editor.background": p["_bg"], "editor.foreground": p["text"],
+        "editor.lineHighlightBackground": p["surface1"],
+        "editor.selectionBackground": p["accent"] + "55",
+        "editorCursor.foreground": p["accent"],
+        "editorLineNumber.foreground": p["muted2"],
+        "editorLineNumber.activeForeground": p["text"],
+        "editorWidget.background": p["surface2"],
+        "editorSuggestWidget.background": p["surface2"],
+        "editorSuggestWidget.selectedBackground": p["surface3"],
+        "editorError.foreground": p["error"], "editorWarning.foreground": p["warning"],
+        "editorGroupHeader.tabsBackground": p["_bg"],
+        "tab.activeBackground": p["surface1"], "tab.inactiveBackground": p["_bg"],
+        "tab.activeForeground": p["text"], "tab.inactiveForeground": p["muted2"],
+        "tab.activeBorderTop": p["accent"],
+        "sideBar.background": p["_bg"], "sideBar.foreground": p["text"],
+        "sideBarSectionHeader.background": p["surface1"],
+        "activityBar.background": p["_bg"], "activityBar.foreground": p["accent"],
+        "activityBar.inactiveForeground": p["muted2"],
+        "activityBarBadge.background": p["accent"], "activityBarBadge.foreground": p["_bg"],
+        "statusBar.background": p["surface1"], "statusBar.foreground": p["text"],
+        "titleBar.activeBackground": p["_bg"], "titleBar.activeForeground": p["text"],
+        "titleBar.inactiveBackground": p["_bg"], "titleBar.inactiveForeground": p["muted2"],
+        "panel.background": p["_bg"], "panel.border": p["muted3"],
+        "terminal.background": p["_bg"], "terminal.foreground": p["text"],
+        "button.background": p["accent"], "button.foreground": p["_bg"],
+        "input.background": p["surface2"], "input.foreground": p["text"],
+        "dropdown.background": p["surface2"],
+        "list.activeSelectionBackground": p["surface3"],
+        "list.inactiveSelectionBackground": p["surface2"],
+        "list.hoverBackground": p["surface2"],
+        "badge.background": p["accent"], "badge.foreground": p["_bg"],
+        "progressBar.background": p["accent"],
+        "scrollbarSlider.background": p["muted3"] + "80",
+        "gitDecoration.modifiedResourceForeground": p["warning"],
+        "gitDecoration.untrackedResourceForeground": p["success"],
+    }
+
+
+def json_indent(text):
+    """The indent of the first indented line, so a rewrite keeps the user's style."""
+    m = re.search(r"\n([ \t]+)\S", text)
+    if not m:
+        return 4
+    return "\t" if m.group(1).startswith("\t") else len(m.group(1))
+
+
+def apply_vscode(p):
+    themed = []
+    for product in VSCODE_PRODUCTS:
+        path = os.path.join(config_dir(), product, "User", "settings.json")
+        text = read_text(path)
+        if text is None:
+            continue
+        try:
+            data = json.loads(text) if text.strip() else {}
+        except ValueError:
+            # Comments or trailing commas: rewriting would drop them.
+            warn(f"{product}: {path} is not plain JSON; colors not applied")
+            continue
+        if not isinstance(data, dict):
+            warn(f"{product}: {path} is not a JSON object; colors not applied")
+            continue
+        orig = os.path.join(state_dir(), f"vscode-{product}.orig.json")
+        if not os.path.exists(orig):
+            saved = {VSCODE_KEY: data[VSCODE_KEY]} if VSCODE_KEY in data else {}
+            write_atomic(orig, json.dumps(saved, indent=2) + "\n")
+        data[VSCODE_KEY] = vscode_colors(p)
+        new = json.dumps(data, indent=json_indent(text), ensure_ascii=False) + "\n"
+        if new != text:
+            edit_in_place(path, new)
+        themed.append(product)
+    return ", ".join(themed) or None
+
+
 TARGETS = (
     ("gtk4", apply_gtk4),
     ("cava", apply_cava),
     ("btop", apply_btop),
     ("qtct", apply_qtct),
+    ("vscode", apply_vscode),
 )
 
 

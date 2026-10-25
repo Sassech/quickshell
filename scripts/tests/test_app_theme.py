@@ -383,5 +383,77 @@ class QtctTest(HomeCase):
                          f"color_scheme_path={scheme}\ncustom_palette=true\n\n[Fonts]\nfixed=x\n")
 
 
+class VscodeTest(HomeCase):
+    def settings(self, product="Code"):
+        path = self.cfg / product / "User/settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def test_color_customizations_are_set_and_other_keys_kept(self):
+        path = self.settings()
+        path.write_text(json.dumps({"editor.fontSize": 14, "workbench.colorTheme": "One Dark"}, indent=4))
+        self.assertEqual(self.apply()[0], 0)
+        data = json.loads(path.read_text())
+        self.assertEqual(data["editor.fontSize"], 14)
+        self.assertEqual(data["workbench.colorTheme"], "One Dark")
+        colors = data["workbench.colorCustomizations"]
+        self.assertEqual(colors["editor.background"], PALETTE["_bg"])
+        self.assertEqual(colors["editor.foreground"], PALETTE["text"])
+        self.assertEqual(colors["activityBar.foreground"], PALETTE["accent"])
+        self.assertEqual(colors["focusBorder"], PALETTE["accent"])
+        self.assertEqual(colors["sideBar.background"], PALETTE["_bg"])
+        self.assertEqual(colors["statusBar.background"], PALETTE["surface1"])
+        for value in colors.values():
+            self.assertRegex(value, r"^#[0-9A-F]{6}([0-9A-F]{2})?$")
+        self.assertEqual(list(data), ["editor.fontSize", "workbench.colorTheme",
+                                      "workbench.colorCustomizations"])
+        self.assertTrue(path.read_text().startswith('{\n    "editor.fontSize"'))
+
+    def test_previous_customizations_are_saved_once(self):
+        path = self.settings()
+        mine = {"editor.background": "#000000"}
+        path.write_text(json.dumps({"workbench.colorCustomizations": mine}))
+        self.apply()
+        saved = self.cfg / "quickshell/config/app-theme/vscode-Code.orig.json"
+        self.assertEqual(json.loads(saved.read_text()), {"workbench.colorCustomizations": mine})
+        self.write_palette({**PALETTE, "_bg": "#101010"})
+        self.apply()
+        self.assertEqual(json.loads(saved.read_text()), {"workbench.colorCustomizations": mine})
+        data = json.loads(path.read_text())
+        self.assertEqual(data["workbench.colorCustomizations"]["editor.background"], "#101010")
+
+    def test_no_previous_customizations_are_saved_as_absent(self):
+        path = self.settings()
+        path.write_text("{}")
+        self.apply()
+        saved = self.cfg / "quickshell/config/app-theme/vscode-Code.orig.json"
+        self.assertEqual(json.loads(saved.read_text()), {})
+
+    def test_jsonc_settings_are_skipped_untouched(self):
+        path = self.settings()
+        raw = '{\n    // my font\n    "editor.fontSize": 14,\n}\n'
+        path.write_text(raw)
+        code, _, err = self.apply()
+        self.assertEqual(code, 0)
+        self.assertEqual(path.read_text(), raw)
+        self.assertIn("settings.json", err)
+        self.assertFalse((self.cfg / "quickshell/config/app-theme/vscode-Code.orig.json").exists())
+
+    def test_every_installed_product_and_only_those(self):
+        for product in ("VSCodium", "Code - OSS"):
+            self.settings(product).write_text("{}")
+        self.assertEqual(self.apply()[0], 0)
+        for product in ("VSCodium", "Code - OSS"):
+            data = json.loads((self.cfg / product / "User/settings.json").read_text())
+            self.assertIn("workbench.colorCustomizations", data)
+        self.assertFalse((self.cfg / "Code").exists())
+
+    def test_tab_indented_settings_keep_tabs(self):
+        path = self.settings()
+        path.write_text('{\n\t"editor.fontSize": 14\n}\n')
+        self.apply()
+        self.assertTrue(path.read_text().startswith('{\n\t"editor.fontSize": 14,\n\t"workbench'))
+
+
 if __name__ == "__main__":
     unittest.main()
