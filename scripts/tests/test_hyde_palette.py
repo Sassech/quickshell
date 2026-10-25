@@ -94,7 +94,7 @@ THEME_PROPERTIES = [
     "muted3", "muted2", "muted1", "text", "accent", "accentDim", "accent2",
     "error", "warning", "yellow", "success", "sky", "blue", "purple",
     "dim", "cardBg", "cardBg2", "cardBg3", "scrim", "accentSurface",
-    "successSurface", "hover", "hover2", "surfaceHover", "borderSubtle",
+    "successSurface", "hover", "hover2", "surfaceHover", "borderSubtle", "chipHover",
 ]
 
 # Design-token properties; like the colors, their names must never change once used.
@@ -226,22 +226,30 @@ class HydePaletteTest(ThemeDirCase):
         roles = pm.hyde_palette(self.write(FILES)).roles
         want = {
             # muted2: color8 (#43465A) lifted toward text until it reads at 3:1.
-            "_bg": "#11111B", "text": "#CDD6F4", "muted1": "#A1A8C9", "muted2": "#81879F",
+            "_bg": "#11111B", "text": "#CDD6F4", "muted1": "#A1A8C9", "muted2": "#737890",
             "accent": "#CBA6F7", "accentDim": "#A6ADC8", "accent2": "#F2D5CF",
             "error": "#F38BA8", "success": "#A6E3A1", "yellow": "#F9E2AF", "warning": "#F9E2AF",
             "blue": "#87B0F9", "purple": "#F5C2E7", "sky": "#94E2D5",
-            "surface1": "#242435",  # background → color0 at 0.15
+            "surface1": "#171722",  # the island (_bg) with 3% of the text over it
         }
         for key, value in want.items():
             with self.subTest(role=key):
                 self.assertEqual(roles[key], value)
         self.assertEqual(set(roles), set(pm.ROLE_NAMES))
 
-    def test_surfaces_increase_toward_color0(self):
-        roles = pm.hyde_palette(self.write(FILES)).roles
-        steps = [roles[k] for k in ("surface1", "surface2", "surface3", "surface4", "overlay")]
-        self.assertEqual(steps, sorted(steps, key=luminance))
-        self.assertEqual(len(set(steps)), len(steps))
+    def test_surfaces_are_the_island_tone_lifted_toward_text(self):
+        # Like a translucent layer over the island: same hue as _bg, never another tone.
+        for files in (FILES, self.nordic()):
+            roles = pm.hyde_palette(self.write(files)).roles
+            steps = [roles[k] for k in ("surface1", "surface2", "surface3", "surface4", "overlay")]
+            with self.subTest(bg=roles["_bg"]):
+                self.assertEqual(len(set(steps)), len(steps))
+                prev = 1.0
+                for s in steps:
+                    c = contrast(s, roles["_bg"])
+                    self.assertGreater(c, prev)   # each step a little further from the island
+                    self.assertLess(c, 1.6)       # but still reads as the island's tone
+                    prev = c
 
     def test_muted3_is_dimmer_than_muted2(self):
         roles = pm.hyde_palette(self.write(FILES)).roles
@@ -279,24 +287,14 @@ class HydePaletteTest(ThemeDirCase):
             "rofi.theme": "x|y\n* {\n    main-bg: #476A84E6;\n    main-br: " + rofi_br + "FF;\n}\n",
         }
 
-    def test_mid_tone_bar_keeps_its_color_and_visible_chips(self):
+    def test_mid_tone_bar_keeps_its_color(self):
         roles = pm.hyde_palette(self.write(self.nordic())).roles
         # The theme's own bar color stays the base (HyDE's Nordic-Blue bar is that blue).
         self.assertEqual(roles["_bg"], "#476A84")
-        steps = [roles[k] for k in ("surface1", "surface2", "surface3", "surface4", "overlay")]
-        self.assertEqual(len(set(steps)), len(steps))
-        # Chips (surface2) and their hover (surface3) stand out from the island (_bg).
-        for key in ("surface2", "surface3", "surface4"):
-            with self.subTest(role=key):
-                self.assertGreaterEqual(contrast(roles[key], roles["_bg"]), 1.25)
         # Text still reads on every surface.
         for key in ("surface1", "surface2", "surface3", "surface4", "overlay"):
             with self.subTest(text_on=key):
                 self.assertGreaterEqual(contrast(roles["text"], roles[key]), 4.5)
-
-    def test_well_separated_surfaces_are_kept(self):
-        roles = pm.hyde_palette(self.write(FILES)).roles
-        self.assertEqual(roles["surface1"], "#242435")  # background → color0 at 0.15
 
     def test_bar_bg_is_kept_when_surfaces_are_not_inverted(self):
         # Catppuccin-Mocha: the bar (#11111B) is already the darkest base.
