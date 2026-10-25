@@ -20,6 +20,8 @@ Targets:
             (skipped when cava never ran), then SIGUSR2 to reload it live.
     btop    ~/.config/btop/themes/quickshell.theme, selected in btop.conf when
             that file exists.
+    qtct    ~/.config/qt{5,6}ct/colors/quickshell.conf, selected (custom
+            palette) in qt5ct.conf/qt6ct.conf when that file exists.
 """
 import json
 import os
@@ -238,10 +240,84 @@ def apply_btop(p):
     return "btop"
 
 
+# ── qt5ct / qt6ct ────────────────────────────────────────────────────────────
+# QPalette::ColorRole order, as qt5ct/qt6ct read it.
+QT_ROLES = (
+    "WindowText", "Button", "Light", "Midlight", "Dark", "Mid", "Text", "BrightText",
+    "ButtonText", "Base", "Window", "Shadow", "Highlight", "HighlightedText", "Link",
+    "LinkVisited", "AlternateBase", "NoRole", "ToolTipBase", "ToolTipText", "PlaceholderText",
+)
+
+
+def qt_scheme(p):
+    active = {
+        "WindowText": p["text"], "Button": p["surface2"], "Light": p["surface4"],
+        "Midlight": p["surface3"], "Dark": p["_bg"], "Mid": p["surface1"], "Text": p["text"],
+        "BrightText": p["text"], "ButtonText": p["text"], "Base": p["surface1"],
+        "Window": p["_bg"], "Shadow": p["_bg"], "Highlight": p["accent"],
+        "HighlightedText": p["_bg"], "Link": p["accent"], "LinkVisited": p["purple"],
+        "AlternateBase": p["surface2"], "NoRole": p["_bg"], "ToolTipBase": p["surface3"],
+        "ToolTipText": p["text"], "PlaceholderText": p["muted2"],
+    }
+    disabled = {**active, "WindowText": p["muted2"], "Text": p["muted2"],
+                "ButtonText": p["muted2"], "Highlight": p["surface4"], "HighlightedText": p["muted2"]}
+    inactive = {**active, "Highlight": p["accentDim"], "HighlightedText": p["text"]}
+
+    def row(colors):
+        return ", ".join(colors[role] for role in QT_ROLES)
+
+    return ("[ColorScheme]\n"
+            f"active_colors={row(active)}\n"
+            f"disabled_colors={row(disabled)}\n"
+            f"inactive_colors={row(inactive)}\n")
+
+
+def set_ini_keys(text, section, values):
+    """Sets key=value pairs in one [section] of a Qt-style INI, keeping every other line."""
+    lines = text.splitlines()
+    header = f"[{section}]"
+    start = next((i for i, line in enumerate(lines) if line.strip() == header), None)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append(header)
+        lines += [f"{k}={v}" for k, v in values]
+        return "\n".join(lines) + "\n"
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+    missing = []
+    for key, value in values:
+        for i in range(start + 1, end):
+            if lines[i].split("=", 1)[0].strip() == key and "=" in lines[i]:
+                lines[i] = f"{key}={value}"
+                break
+        else:
+            missing.append(f"{key}={value}")
+    last = max((i for i in range(start, end) if lines[i].strip()), default=start)
+    lines[last + 1:last + 1] = missing
+    return "\n".join(lines) + "\n"
+
+
+def apply_qtct(p):
+    scheme = qt_scheme(p)
+    for tool in ("qt5ct", "qt6ct"):
+        base = os.path.join(config_dir(), tool)
+        path = os.path.join(base, "colors", "quickshell.conf")
+        write_atomic(path, scheme)
+        conf = os.path.join(base, f"{tool}.conf")
+        text = read_text(conf)
+        if text is not None:
+            new = set_ini_keys(text, "Appearance",
+                               (("color_scheme_path", path), ("custom_palette", "true")))
+            if new != text:
+                edit_in_place(conf, new)
+    return "qt5ct/qt6ct"
+
+
 TARGETS = (
     ("gtk4", apply_gtk4),
     ("cava", apply_cava),
     ("btop", apply_btop),
+    ("qtct", apply_qtct),
 )
 
 

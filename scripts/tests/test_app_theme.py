@@ -313,5 +313,75 @@ class BtopTest(HomeCase):
         self.assertEqual(conf.read_text(), 'theme_background = true\ncolor_theme = "quickshell"\n')
 
 
+QT_CONF = """[Appearance]
+color_scheme_path=/usr/share/qt5ct/colors/darker.conf
+custom_palette=false
+icon_theme=Papirus-Dark
+style=Fusion
+
+[Fonts]
+fixed="Monospace,10,-1,5,50,0,0,0,0,0"
+"""
+
+
+class QtctTest(HomeCase):
+    def scheme(self, tool):
+        path = self.cfg / tool / "colors/quickshell.conf"
+        rows = {}
+        for line in path.read_text().splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                rows[key.strip()] = [c.strip() for c in value.split(",")]
+        return rows
+
+    def test_schemes_are_written_without_qtct(self):
+        self.assertEqual(self.apply()[0], 0)
+        for tool in ("qt5ct", "qt6ct"):
+            text = (self.cfg / tool / "colors/quickshell.conf").read_text()
+            self.assertTrue(text.startswith("[ColorScheme]\n"), tool)
+            rows = self.scheme(tool)
+            self.assertEqual(set(rows), {"active_colors", "disabled_colors", "inactive_colors"})
+            for name, colors in rows.items():
+                self.assertEqual(len(colors), 21, name)
+                for c in colors:
+                    self.assertRegex(c, r"^#[0-9A-F]{6}$")
+            active = rows["active_colors"]
+            self.assertEqual(active[0], PALETTE["text"])       # WindowText
+            self.assertEqual(active[9], PALETTE["surface1"])   # Base
+            self.assertEqual(active[10], PALETTE["_bg"])       # Window
+            self.assertEqual(active[12], PALETTE["accent"])    # Highlight
+            self.assertEqual(active[13], PALETTE["_bg"])       # HighlightedText
+            self.assertEqual(rows["disabled_colors"][0], PALETTE["muted2"])
+            self.assertFalse((self.cfg / tool / f"{tool}.conf").exists())
+
+    def test_conf_points_at_the_scheme(self):
+        conf = self.cfg / "qt5ct/qt5ct.conf"
+        conf.parent.mkdir()
+        conf.write_text(QT_CONF)
+        self.apply()
+        scheme = self.cfg / "qt5ct/colors/quickshell.conf"
+        self.assertEqual(conf.read_text(), QT_CONF.replace(
+            "color_scheme_path=/usr/share/qt5ct/colors/darker.conf", f"color_scheme_path={scheme}"
+        ).replace("custom_palette=false", "custom_palette=true"))
+
+    def test_conf_without_appearance_gets_the_section(self):
+        conf = self.cfg / "qt6ct/qt6ct.conf"
+        conf.parent.mkdir()
+        conf.write_text("[Fonts]\nfixed=\"Mono,10\"\n")
+        self.apply()
+        scheme = self.cfg / "qt6ct/colors/quickshell.conf"
+        self.assertEqual(conf.read_text(), "[Fonts]\nfixed=\"Mono,10\"\n\n[Appearance]\n"
+                         f"color_scheme_path={scheme}\ncustom_palette=true\n")
+
+    def test_appearance_missing_keys_are_added(self):
+        conf = self.cfg / "qt6ct/qt6ct.conf"
+        conf.parent.mkdir()
+        conf.write_text("[Appearance]\nstyle=Fusion\n\n[Fonts]\nfixed=x\n")
+        self.apply()
+        scheme = self.cfg / "qt6ct/colors/quickshell.conf"
+        self.assertEqual(conf.read_text(), "[Appearance]\nstyle=Fusion\n"
+                         f"color_scheme_path={scheme}\ncustom_palette=true\n\n[Fonts]\nfixed=x\n")
+
+
 if __name__ == "__main__":
     unittest.main()
