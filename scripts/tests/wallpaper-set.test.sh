@@ -63,4 +63,44 @@ PATH="$OLD:$PATH" bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2>
 check "a running swww daemon is reused" grep -q "^swww img $WP -o eDP-1" "$LOG"
 check "no second wallpaper daemon is started" bash -c '! grep -q "daemon" "$1"' _ "$LOG"
 
+# Every palette regeneration is carried to the other apps (app-theme.py), best-effort.
+cat > "$QS/scripts/app-theme.py" <<'EOF'
+import os, sys
+with open(os.environ["CALL_LOG"], "a") as f:
+    f.write("app-theme " + " ".join(sys.argv[1:]) + "\n")
+sys.exit(int(os.environ.get("APP_THEME_EXIT", "0")))
+EOF
+: > "$LOG"
+bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2>&1
+check "setting an image themes the apps from palette.json" \
+    grep -qx "app-theme apply $QS/lockscreen/palette.json" "$LOG"
+
+: > "$LOG"
+bash "$QS/scripts/wallpaper-set.sh" --restore > /dev/null 2>&1
+check "restore themes the apps" grep -qx "app-theme apply $QS/lockscreen/palette.json" "$LOG"
+
+: > "$LOG"
+bash "$QS/scripts/wallpaper-set.sh" --theme-only > /dev/null 2>&1
+check "--theme-only themes the apps" grep -qx "app-theme apply $QS/lockscreen/palette.json" "$LOG"
+
+# A HyDE theme source themes the apps too.
+printf '#!/usr/bin/env bash\n[[ "$1" == path ]] && echo "%s"\n' "$WORK/hyde" > "$QS/scripts/hyde-theme.sh"
+mkdir -p "$WORK/hyde"
+echo "hyde:Test" > "$QS/config/theme-source"
+: > "$LOG"
+bash "$QS/scripts/wallpaper-set.sh" --theme-only > /dev/null 2>&1
+check "a HyDE theme source themes the apps" grep -qx "app-theme apply $QS/lockscreen/palette.json" "$LOG"
+rm -f "$QS/config/theme-source"
+
+: > "$LOG"
+APP_THEME_EXIT=1 bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2> "$WORK/err"
+check "a failing app does not fail the wallpaper change" test $? -eq 0
+check "a failing app is reported" grep -q "app-theme" "$WORK/err"
+
+# A failed palette leaves the apps alone.
+printf 'import sys\nsys.exit(1)\n' > "$QS/scripts/parse-matugen.py"
+: > "$LOG"
+bash "$QS/scripts/wallpaper-set.sh" "$WP" eDP-1 > /dev/null 2>&1
+check "a failed palette does not theme the apps" bash -c '! grep -q "^app-theme" "$1"' _ "$LOG"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
