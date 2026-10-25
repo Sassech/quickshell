@@ -176,8 +176,9 @@ def mix(a, b, t):
 
 
 def cava_gradient(p):
-    """8 colors bottom to top: accentDim → accent, then accent → accent2."""
-    low = [mix(p["accentDim"], p["accent"], i / 4) for i in range(4)]
+    """8 colors bottom to top: background-tinted accent → accent, then accent → accent2.
+    Not from accentDim: HyDE themes often set it to the accent itself."""
+    low = [mix(p["_bg"], p["accent"], 0.4 + 0.15 * i) for i in range(4)]
     high = [mix(p["accent"], p["accent2"], i / 3) for i in range(4)]
     return low + high
 
