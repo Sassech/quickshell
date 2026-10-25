@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -194,6 +195,122 @@ class Gtk4Test(HomeCase):
         self.css.parent.rmdir()
         self.assertEqual(self.apply()[0], 0)
         self.assertTrue(self.css.read_text().startswith(at.GTK_MARK))
+
+
+CAVA_USER = """[general]
+framerate = 60
+
+[color]
+gradient = 1
+gradient_count = 8
+gradient_color_1 = '#030508'
+
+[smoothing]
+noise_reduction = 77
+"""
+
+
+class CavaTest(HomeCase):
+    def setUp(self):
+        super().setUp()
+        self.conf = self.cfg / "cava/config"
+        self.conf.parent.mkdir()
+        self.conf.write_text(CAVA_USER)
+
+    def block(self):
+        text = self.conf.read_text()
+        return text[text.index(at.CAVA_BEGIN):]
+
+    def test_block_is_appended_and_user_config_kept(self):
+        self.assertEqual(self.apply()[0], 0)
+        text = self.conf.read_text()
+        self.assertTrue(text.startswith(CAVA_USER))
+        block = self.block()
+        self.assertTrue(block.rstrip().endswith(at.CAVA_END))
+        self.assertIn("[color]", block)
+        self.assertIn("gradient = 1", block)
+        self.assertIn("gradient_count = 8", block)
+        colors = re.findall(r"^gradient_color_(\d) = '(#[0-9A-F]{6})'$", block, re.M)
+        self.assertEqual([n for n, _ in colors], [str(i) for i in range(1, 9)])
+        self.assertEqual(colors[0][1], PALETTE["accentDim"])
+        self.assertEqual(colors[7][1], PALETTE["accent2"])
+        self.pkill.assert_called_once_with()
+
+    def test_reapply_replaces_the_block(self):
+        self.apply()
+        self.write_palette({**PALETTE, "accent2": "#010203"})
+        self.apply()
+        text = self.conf.read_text()
+        self.assertEqual(text.count(at.CAVA_BEGIN), 1)
+        self.assertEqual(text.count(at.CAVA_END), 1)
+        self.assertIn("gradient_color_8 = '#010203'", text)
+        self.assertTrue(text.startswith(CAVA_USER))
+
+    def test_symlinked_config_is_edited_through_the_link(self):
+        real = self.home / "dots/cava.conf"
+        real.parent.mkdir()
+        self.conf.rename(real)
+        self.conf.symlink_to(real)
+        self.apply()
+        self.assertTrue(self.conf.is_symlink())
+        self.assertIn(at.CAVA_BEGIN, real.read_text())
+
+    def test_without_cava_config_it_is_skipped(self):
+        self.conf.unlink()
+        self.assertEqual(self.apply()[0], 0)
+        self.assertFalse(self.conf.exists())
+        self.pkill.assert_not_called()
+
+    def test_one_failing_app_does_not_stop_the_others(self):
+        self.conf.unlink()
+        self.conf.mkdir()
+        code, _, err = self.apply()
+        self.assertEqual(code, 1)
+        self.assertIn("cava", err)
+        self.assertTrue((self.cfg / "gtk-4.0/gtk.css").is_file())
+        self.assertTrue((self.cfg / "btop/themes/quickshell.theme").is_file())
+
+
+BTOP_CONF = """#* Name of a btop++/bpytop/bashtop formatted ".theme" file
+color_theme = "Default"
+
+#* If the theme set background should be shown
+theme_background = true
+"""
+
+
+class BtopTest(HomeCase):
+    def theme(self):
+        text = (self.cfg / "btop/themes/quickshell.theme").read_text()
+        return dict(re.findall(r'^theme\[(\w+)\]="(#[0-9A-F]{6})"$', text, re.M))
+
+    def test_theme_file_is_written_without_btop(self):
+        self.assertEqual(self.apply()[0], 0)
+        t = self.theme()
+        self.assertEqual(t["main_bg"], PALETTE["_bg"])
+        self.assertEqual(t["main_fg"], PALETTE["text"])
+        self.assertEqual(t["hi_fg"], PALETTE["accent"])
+        self.assertEqual(t["selected_bg"], PALETTE["surface3"])
+        self.assertEqual(t["inactive_fg"], PALETTE["muted2"])
+        for key in ("cpu_start", "cpu_mid", "cpu_end", "temp_start", "used_end",
+                    "download_start", "upload_end", "process_end", "div_line"):
+            self.assertIn(key, t)
+        self.assertFalse((self.cfg / "btop/btop.conf").exists())
+
+    def test_btop_conf_selects_the_theme(self):
+        conf = self.cfg / "btop/btop.conf"
+        conf.parent.mkdir()
+        conf.write_text(BTOP_CONF)
+        self.apply()
+        self.assertEqual(conf.read_text(),
+                         BTOP_CONF.replace('color_theme = "Default"', 'color_theme = "quickshell"'))
+
+    def test_btop_conf_without_the_key_gets_it(self):
+        conf = self.cfg / "btop/btop.conf"
+        conf.parent.mkdir()
+        conf.write_text("theme_background = true\n")
+        self.apply()
+        self.assertEqual(conf.read_text(), 'theme_background = true\ncolor_theme = "quickshell"\n')
 
 
 if __name__ == "__main__":
