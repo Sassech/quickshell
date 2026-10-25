@@ -232,9 +232,17 @@ class CavaTest(HomeCase):
         self.assertIn("gradient_count = 8", block)
         colors = re.findall(r"^gradient_color_(\d) = '(#[0-9A-F]{6})'$", block, re.M)
         self.assertEqual([n for n, _ in colors], [str(i) for i in range(1, 9)])
-        self.assertEqual(colors[0][1], PALETTE["accentDim"])
+        self.assertEqual(colors[0][1], at.mix(PALETTE["_bg"], PALETTE["accent"], 0.4))
+        self.assertEqual(colors[4][1], PALETTE["accent"])
         self.assertEqual(colors[7][1], PALETTE["accent2"])
         self.pkill.assert_called_once_with()
+
+    def test_gradient_never_flat_when_accent_dim_equals_accent(self):
+        # HyDE themes often map accentDim to the accent itself (Tokyo-Night does).
+        self.write_palette({**PALETTE, "accentDim": PALETTE["accent"]})
+        self.apply()
+        colors = re.findall(r"^gradient_color_\d = '(#[0-9A-F]{6})'$", self.block(), re.M)
+        self.assertEqual(len(set(colors)), 8)
 
     def test_reapply_replaces_the_block(self):
         self.apply()
