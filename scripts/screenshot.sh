@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # screenshot.sh — captura con grimblast (freeze, sin cursor)
-# Uso: screenshot.sh [fullscreen|active|region]
+# Uso: screenshot.sh [fullscreen|active|region|annotate|ocr]
+#   annotate: región → satty (guarda en Screenshots y copia desde satty)
+#   ocr:      región → tesseract (eng+spa) → texto al portapapeles
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -13,7 +15,44 @@ mkdir -p "$SAVE_DIR"
 FILE="$SAVE_DIR/screenshot_$(date +"%Y-%m-%d_%H-%M-%S").png"
 MODE="${1:-region}"
 
+need() {
+    command -v "$1" >/dev/null && return 0
+    notify-send --urgency=normal -- "Screenshot" "$1 is not installed"
+    exit 1
+}
+
 case "$MODE" in
+    annotate)
+        need satty
+        TMP="$(mktemp --suffix=.png)"
+        trap 'rm -f "$TMP"' EXIT
+        grimblast --freeze save area "$TMP" || exit 1
+        satty --filename "$TMP" --output-filename "$FILE" --copy-command wl-copy --early-exit
+        exit 0
+        ;;
+
+    ocr)
+        need tesseract
+        TMP="$(mktemp --suffix=.png)"
+        trap 'rm -f "$TMP" "$TMP.txt"' EXIT
+        grimblast --freeze save area "$TMP" || exit 1
+        if ! RAW="$(tesseract "$TMP" - -l eng+spa 2>&1 >"$TMP.txt")"; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "OCR failed: ${RAW:-tesseract error}"
+            exit 1
+        fi
+        TEXT="$(sed -e 's/[[:space:]]*$//' -e '/./,$!d' "$TMP.txt")"
+        if [[ -z "${TEXT//[[:space:]]/}" ]]; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "No text found"
+            exit 1
+        fi
+        if ! printf '%s' "$TEXT" | wl-copy; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "Could not copy the text"
+            exit 1
+        fi
+        notify-send --urgency=normal --expire-time=4000 -- "Text copied" "$TEXT"
+        exit 0
+        ;;
+
     fullscreen|full)
         grimblast --freeze copysave output "$FILE"
         ;;

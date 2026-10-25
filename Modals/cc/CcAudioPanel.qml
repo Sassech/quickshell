@@ -51,6 +51,27 @@ Rectangle {
             }
         }
 
+        Item {
+            width: parent.width; height: 30
+            Column {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                spacing: 1
+                Text {
+                    text: "Volume boost"
+                    font.pixelSize: 11; color: Theme.text
+                }
+                Text {
+                    text: AudioSettings.boost ? "Up to 150%" : "Capped at 100%"
+                    font.pixelSize: 9; color: Theme.muted2
+                }
+            }
+            ToggleSwitch {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                checked: AudioSettings.boost
+                onToggled: value => AudioSettings.setBoost(value)
+            }
+        }
+
         Text {
             text: "Salidas de audio"
             font.pixelSize: 10; font.weight: Font.DemiBold; color: Theme.muted1

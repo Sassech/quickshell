@@ -4,6 +4,8 @@ singleton SysData 1.0 SysData.qml
 singleton Paths 1.0 Paths.qml
 singleton OverlaysManager 1.0 OverlaysManager.qml
 singleton IconHelpers 1.0 IconHelpers.qml
+singleton AudioSettings 1.0 AudioSettings.qml
+singleton NotifSettings 1.0 NotifSettings.qml
 OverlayEntry 1.0 OverlayEntry.qml
 WeatherHelpers 1.0 WeatherHelpers.qml
 JsonProcess 1.0 JsonProcess.qml
@@ -12,3 +14,4 @@ singleton WeatherProvider 1.0 WeatherProvider.qml
 BarIsland 1.0 BarIsland.qml
 BottomBar 1.0 BottomBar.qml
 TopBar 1.0 TopBar.qml
+ToggleSwitch 1.0 ToggleSwitch.qml

@@ -224,6 +224,22 @@ PanelWindow {
                 onActivated: root._capture("region")
             }
 
+            ScreenshotOption {
+                Layout.fillWidth: true
+                icon:  "󰏫"
+                label: "Annotate"
+                hint:  "Select an area and draw on it"
+                onActivated: root._capture("annotate")
+            }
+
+            ScreenshotOption {
+                Layout.fillWidth: true
+                icon:  "󰊄"
+                label: "Copy text"
+                hint:  "Select an area and copy its text (OCR)"
+                onActivated: root._capture("ocr")
+            }
+
             Item { implicitHeight: 2 }
         }
 

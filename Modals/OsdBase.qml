@@ -141,6 +141,7 @@ PanelWindow {
                 color: root.labelColor
                 Layout.preferredWidth: root.labelWidth
                 horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
             }
         }
     }

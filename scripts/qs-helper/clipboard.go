@@ -615,3 +615,30 @@ func handleClipRequest(line string, st *clipDaemonState, out *bufio.Writer) {
 		writeJSONLine(out, clipResponse{ID: id, Error: "comando desconocido: " + cmd})
 	}
 }
+
+// runClipboardDelete: borra una sola entrada; cliphist delete lee la línea completa por stdin.
+func runClipboardDelete(id string) int {
+	if id == "" {
+		clipboardLog("[delete] ID vacío")
+		return 1
+	}
+	ctx, cancel := contextTimeout(5 * time.Second)
+	defer cancel()
+	list, err := exec.CommandContext(ctx, "cliphist", "list").Output()
+	if err != nil {
+		clipboardLog("[delete] cliphist list falló: " + err.Error())
+		return 2
+	}
+	entry, _ := findClipEntry(id, list)
+	if entry == "" {
+		clipboardLog("[delete] ID '" + id + "' no encontrado en cliphist")
+		return 3
+	}
+	del := exec.CommandContext(ctx, "cliphist", "delete")
+	del.Stdin = strings.NewReader(entry + "\n")
+	if err := del.Run(); err != nil {
+		clipboardLog("[delete] cliphist delete falló: " + err.Error())
+		return 4
+	}
+	return 0
+}

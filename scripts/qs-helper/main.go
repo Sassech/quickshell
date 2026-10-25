@@ -28,6 +28,10 @@ func dispatchCommand(cmd string, args []string) int {
 		return handleClipboardCmd(args)
 	case "clipboard-copy":
 		return handleClipboardCopyCmd(args)
+	case "clipboard-delete":
+		return runClipboardDelete(firstArg(args))
+	case "window-list":
+		return runWindowList()
 	case "folder":
 		return handleFolderCmd(args)
 	case "wallpaper":
@@ -103,6 +107,8 @@ Uso:
   qs-helper spotlight [--daemon | --list-apps | --record <exec> | <query>]
   qs-helper clipboard [--daemon]
   qs-helper clipboard-copy <id>
+  qs-helper clipboard-delete <id>
+  qs-helper window-list
   qs-helper folder <path>
   qs-helper wallpaper <folder>
   qs-helper wallpaper-multi [--daemon] <folder1> [folder2] ...

@@ -431,6 +431,8 @@ ShellRoot {
     signal broadcastClock(var screen)
     signal broadcastSysStats(var screen)
     signal broadcastControlCenter(var screen)
+    signal broadcastLogoutConfirm(var screen)
+    signal broadcastWindowSwitcher(var screen)
     signal broadcastOverlaysControl(var screen)
     signal broadcastScreenshot(var screen)
     signal broadcastThemePicker(var screen)
@@ -557,11 +559,26 @@ ShellRoot {
         function spotlight(mon: string): void { root.fifoScreenReader(mon, root.broadcastSpotlight) }
         function overlays(mon: string): void { root.fifoScreenReader(mon, root.broadcastOverlaysControl) }
         function screenshot(mon: string): void { root.fifoScreenReader(mon, root.broadcastScreenshot) }
+        // windowSwitcher: alt-tab; si ya está abierto avanza a la siguiente ventana
+        function windowSwitcher(mon: string): void { root.fifoScreenReader(mon, root.broadcastWindowSwitcher) }
+        // logout: abre el CC con la confirmación de cierre de sesión (SUPER+SHIFT+E)
+        function logout(mon: string): void { root.fifoScreenReader(mon, root.broadcastLogoutConfirm) }
         // themes: abre el selector; theme: aplica `matugen` o una rama de hyde-themes sin UI
         function themes(mon: string): void { root.fifoScreenReader(mon, root.broadcastThemePicker) }
         function theme(name: string): void { root._themeCmd(name) }
         // volume nativo PipeWire / brightness: Process brightnessctl (OSD reactivo)
         function volume(cmd: string): void { root._volumeCmd(cmd) }
+        // mic: "mute" alterna el micrófono por defecto; audioOutput: "next" cicla la salida
+        function mic(cmd: string): void { root._micCmd(cmd) }
+        function audioOutput(cmd: string): void { root._audioOutputCmd(cmd) }
+        // dnd: on | off | toggle | status → devuelve el estado resultante
+        function dnd(cmd: string): string {
+            const c = (cmd ?? "").trim()
+            if (c === "on" || c === "off") NotifSettings.setDnd(c === "on")
+            else if (c === "toggle") NotifSettings.setDnd(!NotifSettings.dnd)
+            else if (c !== "status" && c !== "") return "usage: dnd on|off|toggle|status"
+            return NotifSettings.dnd ? "on" : "off"
+        }
         function brightness(cmd: string): void { root._brightnessCmd(cmd) }
     }
 
@@ -667,14 +684,24 @@ ShellRoot {
             const urgent   = notification.urgency === NotificationUrgency.Critical
             const category = root.classifyExternalNotification(notification, urgent)
 
-            // Historial siempre
-            notifHistory.insert(0, {
-                notifSummary: notification.summary ?? "",
-                notifBody:    notification.body    ?? "",
-                notifApp:     notification.appName ?? "",
-                notifIcon:    icon                 ?? "",
-                notifUrgent:  urgent
-            })
+            // Historial siempre; un duplicado de la entrada más reciente (misma app,
+            // título y cuerpo) suma al contador en vez de agregar otra fila.
+            const summary = notification.summary ?? ""
+            const body    = notification.body    ?? ""
+            const app     = notification.appName ?? ""
+            const last    = notifHistory.count > 0 ? notifHistory.get(0) : null
+            if (last && last.notifApp === app && last.notifSummary === summary && last.notifBody === body) {
+                notifHistory.setProperty(0, "notifCount", (last.notifCount ?? 1) + 1)
+            } else {
+                notifHistory.insert(0, {
+                    notifSummary: summary,
+                    notifBody:    body,
+                    notifApp:     app,
+                    notifIcon:    icon ?? "",
+                    notifUrgent:  urgent,
+                    notifCount:   1
+                })
+            }
             while (notifHistory.count > root._notifHistoryMax)
                 notifHistory.remove(notifHistory.count - 1)
             const tracked = notifServer.trackedNotifications.values
@@ -683,6 +710,8 @@ ShellRoot {
 
             const mode = urgent ? "popup" : root.getCategoryMode(category, "popup")
             if (mode !== "popup") return
+            // No molestar: solo las críticas siguen saliendo como popup.
+            if (NotifSettings.dnd && !urgent) return
             // notification.actions QList<NotificationAction*> (qmllint no resuelve genérico)
             // qmllint disable unresolved-type
             root.broadcastNotify(notification.summary, notification.body, icon, urgent, category === "media", notification.actions, root._getFocusedScreen())
@@ -727,6 +756,14 @@ ShellRoot {
                 target: root
                 function onBroadcastCloseAll(screen) { root.closeModalOnScreen(ccInst, screen) }
                 function onBroadcastControlCenter(screen) { root.toggleModal(ccInst, screen) }
+                function onBroadcastLogoutConfirm(screen) {
+                    if (ccInst.modelData !== screen) return
+                    root.broadcastCloseAll(screen)
+                    ccInst.visible = true
+                    ccInst._confirmLabel = "Log out"
+                    ccInst._confirmCmd   = ["uwsm", "stop"]
+                    ccInst._showConfirm  = true
+                }
                 function onBroadcastWifi(screen) {
                     root.openControlPanel(ccInst, screen, "wifi")
                     ccInst._wifiStatusMsg = ""
@@ -863,9 +900,37 @@ ShellRoot {
         }
     }
 
+    // WINDOW SWITCHER (alt-tab)
+    Variants {
+        model: Quickshell.screens
+        WindowSwitcher {
+            id: windowSwitcherInst
+            property var modelData
+            screen: modelData
+            Connections {
+                target: root
+                function onBroadcastCloseAll(screen) { root.closeModalOnScreen(windowSwitcherInst, screen) }
+                function onBroadcastWindowSwitcher(screen) {
+                    if (windowSwitcherInst.modelData !== screen) return
+                    if (windowSwitcherInst.visible) { windowSwitcherInst.step(1); return }
+                    root.broadcastCloseAll(screen)
+                    windowSwitcherInst.open()
+                }
+            }
+        }
+    }
+
     // VOLUME OSD: IPC volume → setter nativo PipeWire (sin wpctl), broadcastVolume (reactivo)
-    // Bind del sink — requerido para que .audio.volume/.muted sea válido al escribir.
-    property var _volTracker: PwObjectTracker { objects: [Pipewire.defaultAudioSink] }
+    // Bind del sink/source — requerido para que .audio.volume/.muted sea válido al escribir.
+    property var _volTracker: PwObjectTracker { objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource] }
+    // Qué muestra el OSD en el próximo broadcastVolume: sink | source | output
+    property string _volumeOsdKind: "sink"
+
+    function _showVolumeOsd(kind) {
+        if (!root.shouldEmitInternal("volume", "osd", "osd")) return
+        root._volumeOsdKind = kind
+        root.broadcastVolume(root._getFocusedScreen())
+    }
 
     function _volumeCmd(cmd) {
         const parts = (cmd ?? "").trim().split(/\s+/)
@@ -881,15 +946,52 @@ ShellRoot {
             const cur = audio.volume
             if (typeof cur !== "number" || isNaN(cur)) return
             if (op === "increment") {
-                audio.volume = Math.min(1.5, cur + step)
+                // Tope 100% (150% con boost); si ya está por encima, no sube ni baja de golpe.
+                if (cur < AudioSettings.maxVolume)
+                    audio.volume = Math.min(AudioSettings.maxVolume, cur + step)
             } else if (op === "decrement") {
                 audio.volume = Math.max(0, cur - step)
             } else {
                 return
             }
         }
-        if (root.shouldEmitInternal("volume", "osd", "osd")) {
-            root.broadcastVolume(root._getFocusedScreen())
+        root._showVolumeOsd("sink")
+    }
+
+    function _micCmd(cmd) {
+        const audio = Pipewire.defaultAudioSource?.audio ?? null
+        if (!audio || (cmd ?? "").trim() !== "mute" || typeof audio.muted !== "boolean") return
+        audio.muted = !audio.muted
+        root._showVolumeOsd("source")
+    }
+
+    // Salidas reales (sin streams ni nodos de video), en orden estable por nombre.
+    function _audioOutputs() {
+        const nodes = Pipewire.nodes?.values ?? []
+        return nodes.filter(n => n && n.isSink && !n.isStream && n.audio)
+                    .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+    }
+
+    function _audioOutputCmd(cmd) {
+        if ((cmd ?? "").trim() !== "next") return
+        const outputs = root._audioOutputs()
+        if (outputs.length < 2) return
+        const cur = outputs.findIndex(n => n === Pipewire.defaultAudioSink)
+        const next = outputs[(cur + 1) % outputs.length]
+        Pipewire.preferredDefaultAudioSink = next
+        // Mover también los streams que ya suenan (mismo criterio que el panel de audio del CC).
+        Quickshell.execDetached(["bash", "-c",
+            "pactl list short sink-inputs | awk '{print $1}' | xargs -r -I{} pactl move-sink-input {} \"$1\"",
+            "_", next.name])
+        root._showVolumeOsd("output")
+    }
+
+    // Boost apagado → el volumen vuelve al tope de 100%.
+    Connections {
+        target: AudioSettings
+        function onBoostChanged() {
+            const audio = Pipewire.defaultAudioSink?.audio ?? null
+            if (!AudioSettings.boost && audio && audio.volume > 1.0) audio.volume = 1.0
         }
     }
 
@@ -903,7 +1005,7 @@ ShellRoot {
                 target: root
                 function onBroadcastVolume(screen) {
                     if (volumeOsdInst.modelData !== screen) return
-                    volumeOsdInst.show()
+                    volumeOsdInst.show(root._volumeOsdKind)
                 }
             }
         }

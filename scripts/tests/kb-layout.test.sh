@@ -50,4 +50,15 @@ bash "$SCRIPT" set 'us" } }) os.exit(1) --' > /dev/null 2>&1
 check "a code outside [A-Za-z0-9_+-] exits 2" test $? -eq 2
 check "an invalid code never reaches hyprctl eval" bash -c '! grep -q "eval" "$1"' _ "$LOG"
 
+: > "$LOG"
+KB_LAYOUT="us,latam" KB_VARIANT="" bash "$SCRIPT" next
+check "next exits 0" test $? -eq 0
+check "next switches every keyboard to the following layout" grep -qx "hyprctl switchxkblayout all next" "$LOG"
+check "next never rewrites the layout list" bash -c '! grep -q "eval" "$1"' _ "$LOG"
+
+: > "$LOG"
+KB_LAYOUT="latam" KB_VARIANT="" bash "$SCRIPT" next
+check "next with a single layout exits 0" test $? -eq 0
+check "next with a single layout switches nothing" bash -c '! grep -q "switchxkblayout" "$1"' _ "$LOG"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

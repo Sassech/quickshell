@@ -377,11 +377,18 @@ func spotlightSearch(query string, s *spotlightState) []spotlightItem {
 	queryLow := strings.ToLower(strings.TrimSpace(query))
 	results := []spotlightItem{}
 
+	terms, webOnly := webSearchQuery(query)
+	if webOnly {
+		appendWebSearch(terms, &results)
+		return results
+	}
+
 	appendCalcResult(query, &results)
 	appendAppMatches(queryLow, &results, s)
 	appendFileMatches(query, queryLow, &results)
 	appendWindowMatches(query, queryLow, &results)
 	appendShellCommand(query, &results)
+	appendWebSearch(terms, &results)
 
 	// Slice a 15
 	if len(results) > 15 {
