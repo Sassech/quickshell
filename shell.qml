@@ -431,6 +431,7 @@ ShellRoot {
     signal broadcastClock(var screen)
     signal broadcastSysStats(var screen)
     signal broadcastControlCenter(var screen)
+    signal broadcastLogoutConfirm(var screen)
     signal broadcastOverlaysControl(var screen)
     signal broadcastScreenshot(var screen)
     signal broadcastThemePicker(var screen)
@@ -557,6 +558,8 @@ ShellRoot {
         function spotlight(mon: string): void { root.fifoScreenReader(mon, root.broadcastSpotlight) }
         function overlays(mon: string): void { root.fifoScreenReader(mon, root.broadcastOverlaysControl) }
         function screenshot(mon: string): void { root.fifoScreenReader(mon, root.broadcastScreenshot) }
+        // logout: abre el CC con la confirmación de cierre de sesión (SUPER+SHIFT+E)
+        function logout(mon: string): void { root.fifoScreenReader(mon, root.broadcastLogoutConfirm) }
         // themes: abre el selector; theme: aplica `matugen` o una rama de hyde-themes sin UI
         function themes(mon: string): void { root.fifoScreenReader(mon, root.broadcastThemePicker) }
         function theme(name: string): void { root._themeCmd(name) }
@@ -750,6 +753,14 @@ ShellRoot {
                 target: root
                 function onBroadcastCloseAll(screen) { root.closeModalOnScreen(ccInst, screen) }
                 function onBroadcastControlCenter(screen) { root.toggleModal(ccInst, screen) }
+                function onBroadcastLogoutConfirm(screen) {
+                    if (ccInst.modelData !== screen) return
+                    root.broadcastCloseAll(screen)
+                    ccInst.visible = true
+                    ccInst._confirmLabel = "Log out"
+                    ccInst._confirmCmd   = ["uwsm", "stop"]
+                    ccInst._showConfirm  = true
+                }
                 function onBroadcastWifi(screen) {
                     root.openControlPanel(ccInst, screen, "wifi")
                     ccInst._wifiStatusMsg = ""
