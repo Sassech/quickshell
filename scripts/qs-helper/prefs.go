@@ -23,9 +23,14 @@ type weatherPref struct {
 	CountryName string  `json:"countryName"`
 }
 
+type websearchPref struct {
+	URL string `json:"url,omitempty"`
+}
+
 type prefs struct {
-	Wallpaper wallpaperPref `json:"wallpaper"`
-	Weather   weatherPref   `json:"weather"`
+	Wallpaper wallpaperPref  `json:"wallpaper"`
+	Weather   weatherPref    `json:"weather"`
+	Websearch *websearchPref `json:"websearch,omitempty"`
 }
 
 // configDir shell
