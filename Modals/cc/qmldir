@@ -1,5 +1,7 @@
 module qs.Modals.cc
 
+CcAnimationsController 1.0 CcAnimationsController.qml
+CcAnimationsPanel 1.0 CcAnimationsPanel.qml
 CcAudioController 1.0 CcAudioController.qml
 CcAudioPanel 1.0 CcAudioPanel.qml
 CcBatteryController 1.0 CcBatteryController.qml
@@ -13,6 +15,7 @@ CcPanelOverlay 1.0 CcPanelOverlay.qml
 CcPowerBar 1.0 CcPowerBar.qml
 CcPowerController 1.0 CcPowerController.qml
 CcPowerPanel 1.0 CcPowerPanel.qml
+CcScriptToggleController 1.0 CcScriptToggleController.qml
 CcQuickToggles 1.0 CcQuickToggles.qml
 CcSlider 1.0 CcSlider.qml
 CcSliders 1.0 CcSliders.qml

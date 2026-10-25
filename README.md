@@ -40,6 +40,10 @@ Shell para compositor Wayland Quickshell con entorno de escritorio estilo Hyprla
 - **Widgets de estado en tiempo real**: CPU, RAM, Disco, GPU, Red, Bluetooth, Audio
 - **Modales informativos**: Detalles del sistema, monitorización en vivo
 - **Notificaciones**: Música, WiFi, sistema, clima
+- **Avisos de batería**: baja (20%, cada 5% menos), crítica (5%, suspende a los 2 min si sigue descargando), desenchufar (80%) y carga completa (`scripts/battery-notify.sh`)
+- **Presets de animación de Hyprland**: Default, Popin Soft (end4), macOS, Fast y Disabled, elegibles en Centro de Control → Animations o con `scripts/animations.sh set <id>`; la elección se guarda en `config/animation-preset` y `~/.config/hypr/config/animations.lua` la carga al iniciar
+- **Modo juego/batería**: tarjeta "Game mode" en el Centro de Control (o `scripts/gamemode.sh toggle`) que quita gaps, rounding, sombras, blur y animaciones, y al apagarlo restaura los valores anteriores y el preset de animación
+- **Luz nocturna**: tocar el icono del slider de brillo en el Centro de Control (o `scripts/nightlight.sh toggle`) calienta la pantalla a 4000 K con hyprsunset; la elección se guarda en `config/nightlight` y se restaura al iniciar Quickshell
 - **Portapapeles**: Historial con cliphist
 - **Clima**: Integración con Open-Meteo API
 - **Calendario**: Vista de fecha
@@ -56,6 +60,7 @@ quickshell/
 ├── Modals/             # Ventanas superpuestas (WeatherModal.qml, ControlCenter.qml)
 │   ├── cc/             # Controladores y paneles del Centro de Control
 │   └── overlays/       # OverlayWindow y overlays del sistema
+├── hypr/animations/    # Presets de animación de Hyprland (Lua)
 ├── scripts/            # Scripts backend (Bash/Python)
 ├── config/             # Archivos de configuración JSON
 ├── packages.sh         # Instalador de dependencias (Fedora/dnf)
@@ -68,7 +73,7 @@ Ver `install.sh` para instrucciones completas.
 
 ## Dependencias
 
-Quickshell, Hyprland, cliphist+wl-clipboard, mpDris2 (MPRIS), PipeWire (audio nativo, con pactl/wpctl como fallback), NetworkManager, bluetoothctl/bluez, curl, Open-Meteo API.
+Quickshell, Hyprland, hypridle, hyprsunset, cliphist+wl-clipboard, mpDris2 (MPRIS), PipeWire (audio nativo, con pactl/wpctl como fallback), NetworkManager, bluetoothctl/bluez, curl, Open-Meteo API.
 
 Las métricas de sistema (CPU, RAM, disco, red, ventilador) se leen de forma
 nativa vía QML `FileView` sobre `/proc` y `/sys` — ya no dependen de `dgop`

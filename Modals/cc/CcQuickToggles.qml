@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell.Services.UPower
 import "../../Components"
 
-// Controles rápidos (grid 2×3)
+// Controles rápidos (grid 2×4)
 Column {
     id: root
     spacing: 0
@@ -29,6 +29,11 @@ Column {
     required property string langLayout
     required property string langLocale
 
+    required property string animPresetName
+    required property bool   gameModeOn
+    required property bool   gameModeBusy
+    required property string gameModeError
+
     // Power helpers (functions passed as property var)
     required property var    powerLabelFn
     required property var    powerIconFn
@@ -41,13 +46,15 @@ Column {
     signal openAudio()
     signal openBattery()
     signal openLanguage()
+    signal openAnimations()
+    signal toggleGameMode()
 
     // Leading spacer + separator
     Item { width: parent.width; height: 10 }
     Rectangle { width: parent.width; height: 1; color: Theme.surface2 }
     Item { width: parent.width; height: 8 }
 
-    // Grid 2×3
+    // Grid 2×4
     Grid {
         width: parent.width
         columns: 2
@@ -166,6 +173,29 @@ Column {
             title: "Language"
             subtitle: root.langLayout !== "—" ? root.langLayout + " · " + root.langLocale : "Loading…"
             onClicked: () => root.openLanguage()
+        }
+
+        CcToggleCard {
+            active: root.activePanel === "animations"
+            icon: "󰝤"
+            title: "Animations"
+            subtitle: root.animPresetName
+            onClicked: () => root.openAnimations()
+        }
+
+        // Direct toggle (no panel): game/battery mode, scripts/gamemode.sh.
+        CcToggleCard {
+            active: root.gameModeOn
+            icon: "󰊴"
+            iconColor: root.gameModeOn ? Theme.accent : Theme.muted2
+            title: "Game mode"
+            subtitle: {
+                if (root.gameModeError) return root.gameModeError
+                if (root.gameModeBusy)  return "Switching…"
+                return root.gameModeOn ? "On · no effects" : "Off"
+            }
+            subtitleColor: root.gameModeError ? Theme.error : Theme.muted1
+            onClicked: () => root.toggleGameMode()
         }
     }
 }

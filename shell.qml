@@ -963,6 +963,39 @@ ShellRoot {
         // qmllint enable signal-handler-parameters
     }
 
+    // BATTERY WARNINGS: every UPower status/percentage change → scripts/battery-notify.sh.
+    // Changes that arrive while it runs are coalesced into one run with the latest values.
+    readonly property string _batteryKey: SysData.batAvailable ? SysData.batStatus + " " + SysData.batPercent : ""
+    property bool _batteryPending: false
+    on_BatteryKeyChanged: root._runBatteryNotify()
+    function _runBatteryNotify() {
+        if (root._batteryKey === "") return
+        if (batteryNotifyProc.running) { root._batteryPending = true; return }
+        batteryNotifyProc.command = ["bash", Paths.scripts + "/battery-notify.sh",
+                                     SysData.batStatus, String(SysData.batPercent)]
+        batteryNotifyProc.running = true
+    }
+
+    // NIGHT LIGHT: bring back the saved choice once per start (a no-op if already running).
+    Process {
+        running: true
+        command: ["bash", Paths.scripts + "/nightlight.sh", "restore"]
+        stderr: SplitParser { onRead: line => console.warn("nightlight:", line) }
+    }
+
+    Process {
+        id: batteryNotifyProc
+        running: false
+        stderr: SplitParser { onRead: line => console.warn("battery-notify:", line) }
+        // qmllint disable signal-handler-parameters
+        onExited: {
+            if (!root._batteryPending) return
+            root._batteryPending = false
+            root._runBatteryNotify()
+        }
+        // qmllint enable signal-handler-parameters
+    }
+
     Variants {
         model: Quickshell.screens
         BrightnessOsd {
