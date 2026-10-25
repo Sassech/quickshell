@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -392,6 +393,34 @@ class TokenTest(ThemeDirCase):
             with self.subTest(token=name):
                 self.assertRegex(text, rf"readonly property (int|string) +{name}:")
         self.assertIn('readonly property string fontFamily:     "JetBrainsMono Nerd Font"', text)
+
+    def test_tertiary_text_reads_but_stays_dimmer(self):
+        # muted3 colors inactive tabs, hints and placeholders, not only borders.
+        for files in (FILES, HydePaletteTest.nordic(self)):
+            roles = pm.hyde_palette(self.write(files)).roles
+            for bg in ("_bg", "surface2"):
+                with self.subTest(bg=bg, base=roles["_bg"]):
+                    self.assertGreaterEqual(contrast(roles["muted3"], roles[bg]), 2.5)
+                    self.assertLess(contrast(roles["muted3"], roles[bg]),
+                                    contrast(roles["muted2"], roles[bg]))
+
+    def test_matugen_tertiary_text_reads(self):
+        rows = {
+            "surface_dim": "#141318", "surface_container_low": "#1C1B20",
+            "surface_container": "#201F24", "surface_container_high": "#2B292F",
+            "surface_container_highest": "#36343A", "surface_bright": "#3A383E",
+            "outline_variant": "#2A2830", "outline": "#938F99",
+            "on_surface_variant": "#CAC4CF", "on_surface": "#E6E1E9",
+            "primary": "#CDBDFF", "primary_container": "#4B3E76", "secondary": "#CBC3DC",
+            "error": "#FFB4AB", "tertiary": "#EEB8CA",
+        }
+        table = "\n".join(f"│ {k} │ #000000 │  │ {v} │  │" for k, v in rows.items())
+        fake = mock.Mock(stdout=table, stderr="")
+        with mock.patch.object(pm.subprocess, "run", return_value=fake):
+            roles = pm.matugen_palette("wall.png").roles
+        self.assertGreaterEqual(contrast(roles["muted3"], roles["_bg"]), 2.5)
+        self.assertGreaterEqual(contrast(roles["muted3"], roles["surface2"]), 2.5)
+        self.assertEqual(roles["muted2"], "#938F99")
 
     def test_matugen_palette_gets_default_tokens(self):
         palette = pm.Palette(roles={n: "#000000" for n in pm.ROLE_NAMES}, source="Wallpaper: x",
