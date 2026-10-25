@@ -34,6 +34,7 @@ CURRENT_FILE="$QS_DIR/config/current-wallpaper"
 MONITORS_FILE="$QS_DIR/config/wallpaper-monitors.json"
 THEME_SOURCE_FILE="$QS_DIR/config/theme-source"
 HYDE_SCRIPT="$QS_DIR/scripts/hyde-theme.sh"
+APP_THEME_SCRIPT="$QS_DIR/scripts/app-theme.py"
 
 mkdir -p "$QS_DIR/config"
 [[ -f "$MONITORS_FILE" ]] || echo '{}' > "$MONITORS_FILE"
@@ -167,6 +168,14 @@ theme_source() {
     printf '%s\n' "${src:-matugen}"
 }
 
+# Lleva la paleta recién escrita a GTK4, cava, btop, qt5ct/qt6ct y VSCode.
+# Best-effort: una app que falla solo avisa; el tema del shell ya quedó aplicado.
+theme_apps() {
+    [[ -f "$APP_THEME_SCRIPT" ]] || return 0
+    python3 "$APP_THEME_SCRIPT" apply "$LOCK_PALETTE" \
+        || echo "AVISO: app-theme.py no pudo tematizar todas las apps" >&2
+}
+
 regenerate_theme() {
     local ref="${1:-}" src dir
     src=$(theme_source)
@@ -176,6 +185,7 @@ regenerate_theme() {
         if dir=$(bash "$HYDE_SCRIPT" path "${src#hyde:}"); then
             echo "Aplicando tema HyDE: ${src#hyde:}"
             python3 "$PARSE_SCRIPT" --hyde-theme "$dir" "$THEME_FILE" "$LOCK_PALETTE"
+            theme_apps
             return
         fi
         echo "AVISO: tema HyDE '${src#hyde:}' no disponible; usando matugen" >&2
@@ -191,6 +201,7 @@ regenerate_theme() {
     fi
     echo "Aplicando tema desde: $ref"
     python3 "$PARSE_SCRIPT" "$ref" "$THEME_FILE" "$LOCK_PALETTE"
+    theme_apps
 }
 
 # ── Modo --theme-only: regenera el tema sin cambiar el fondo ────────────────
