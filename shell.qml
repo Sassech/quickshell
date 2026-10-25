@@ -432,6 +432,7 @@ ShellRoot {
     signal broadcastSysStats(var screen)
     signal broadcastControlCenter(var screen)
     signal broadcastLogoutConfirm(var screen)
+    signal broadcastWindowSwitcher(var screen)
     signal broadcastOverlaysControl(var screen)
     signal broadcastScreenshot(var screen)
     signal broadcastThemePicker(var screen)
@@ -558,6 +559,8 @@ ShellRoot {
         function spotlight(mon: string): void { root.fifoScreenReader(mon, root.broadcastSpotlight) }
         function overlays(mon: string): void { root.fifoScreenReader(mon, root.broadcastOverlaysControl) }
         function screenshot(mon: string): void { root.fifoScreenReader(mon, root.broadcastScreenshot) }
+        // windowSwitcher: alt-tab; si ya está abierto avanza a la siguiente ventana
+        function windowSwitcher(mon: string): void { root.fifoScreenReader(mon, root.broadcastWindowSwitcher) }
         // logout: abre el CC con la confirmación de cierre de sesión (SUPER+SHIFT+E)
         function logout(mon: string): void { root.fifoScreenReader(mon, root.broadcastLogoutConfirm) }
         // themes: abre el selector; theme: aplica `matugen` o una rama de hyde-themes sin UI
@@ -893,6 +896,26 @@ ShellRoot {
                 target: root
                 function onBroadcastCloseAll(screen) { root.closeModalOnScreen(screenshotModalInst, screen) }
                 function onBroadcastScreenshot(screen) { root.toggleModal(screenshotModalInst, screen) }
+            }
+        }
+    }
+
+    // WINDOW SWITCHER (alt-tab)
+    Variants {
+        model: Quickshell.screens
+        WindowSwitcher {
+            id: windowSwitcherInst
+            property var modelData
+            screen: modelData
+            Connections {
+                target: root
+                function onBroadcastCloseAll(screen) { root.closeModalOnScreen(windowSwitcherInst, screen) }
+                function onBroadcastWindowSwitcher(screen) {
+                    if (windowSwitcherInst.modelData !== screen) return
+                    if (windowSwitcherInst.visible) { windowSwitcherInst.step(1); return }
+                    root.broadcastCloseAll(screen)
+                    windowSwitcherInst.open()
+                }
             }
         }
     }

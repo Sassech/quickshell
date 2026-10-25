@@ -10,6 +10,8 @@ import (
 
 // appInfo replica el dict retornado por parse_desktop.
 type appInfo struct {
+	ID       string `json:"id"`      // nombre del .desktop sin extensión
+	WMClass  string `json:"wmClass"` // StartupWMClass, para emparejar ventanas
 	Name     string `json:"name"`
 	Exec     string `json:"exec"`
 	Icon     string `json:"icon"`
@@ -25,6 +27,7 @@ var (
 	reIcon       = regexp.MustCompile(`(?m)^Icon=(.+)$`)
 	reGeneric    = regexp.MustCompile(`(?m)^GenericName=(.+)$`)
 	reKeywords   = regexp.MustCompile(`(?m)^Keywords=(.+)$`)
+	reWMClass    = regexp.MustCompile(`(?m)^StartupWMClass=(.+)$`)
 	reFieldCodes = regexp.MustCompile(`%[a-zA-Z]`)
 )
 
@@ -73,6 +76,7 @@ func parseDesktop(path string) *appInfo {
 		return nil
 	}
 	info := &appInfo{
+		ID:   strings.TrimSuffix(filepath.Base(path), ".desktop"),
 		Name: strings.TrimSpace(nameM[1]),
 		Exec: strings.TrimSpace(reFieldCodes.ReplaceAllString(strings.TrimSpace(execM[1]), "")),
 	}
@@ -84,6 +88,9 @@ func parseDesktop(path string) *appInfo {
 	}
 	if m := reKeywords.FindStringSubmatch(entrySection); len(m) > 1 {
 		info.Keywords = strings.TrimSpace(m[1])
+	}
+	if m := reWMClass.FindStringSubmatch(entrySection); len(m) > 1 {
+		info.WMClass = strings.TrimSpace(m[1])
 	}
 	return info
 }
@@ -100,8 +107,8 @@ func appDirs() []string {
 	}
 }
 
-// appCacheFile v2: invalida v1 envenenado (objetos vacíos sin tags JSON).
-var appCacheFile = filepath.Join(homeDir, ".cache", "qs-spotlight-apps-v2.json")
+// appCacheFile v3: v2 no guardaba id/wmClass (el selector de ventanas los necesita).
+var appCacheFile = filepath.Join(homeDir, ".cache", "qs-spotlight-apps-v3.json")
 
 // appCache es la estructura serializada al disco.
 type appCache struct {

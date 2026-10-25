@@ -12,3 +12,4 @@ SpotlightModal 1.0 SpotlightModal.qml
 ThemePickerModal 1.0 ThemePickerModal.qml
 VolumeOsd 1.0 VolumeOsd.qml
 WallpaperPickerModal 1.0 WallpaperPickerModal.qml
+WindowSwitcher 1.0 WindowSwitcher.qml
