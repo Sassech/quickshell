@@ -231,12 +231,13 @@ def hyde_palette(theme_dir):
     black = _first(k("color0"), mix(term_bg, text, 0.25))
     # Surfaces climb from the terminal background toward color0.
     surfaces = [mix(term_bg, black, t) for t in (0.15, 0.30, 0.45, 0.60, 0.75)]
-    # The shell layers surfaces over _bg and draws _bg-colored text on the accent, so
-    # _bg must be the base the surfaces climb from. A bar color that sits closer to the
-    # text than the surfaces (Nordic-Blue's mid blue, Rose-Pine's raised base) would
-    # invert that order: fall back to the terminal background.
+    # A bar color closer to the text than the terminal background (Nordic-Blue's mid
+    # blue, Rose-Pine's raised base) is still the theme's look, as HyDE's own bar shows,
+    # so it stays _bg. The surfaces (the chips inside each bar island) then step from
+    # it toward the terminal background: they stand out from the island and the text
+    # gains contrast on them instead of losing it.
     if contrast(text, surfaces[1]) > contrast(text, bg):
-        bg = term_bg
+        surfaces = [mix(bg, term_bg, t) for t in (0.25, 0.40, 0.55, 0.65, 0.75)]
     # Text roles are checked against the base and the lightest card they sit on.
     backs = (bg, surfaces[-1])
     text = readable(text, backs, 4.5)

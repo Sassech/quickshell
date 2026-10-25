@@ -279,13 +279,24 @@ class HydePaletteTest(ThemeDirCase):
             "rofi.theme": "x|y\n* {\n    main-bg: #476A84E6;\n    main-br: " + rofi_br + "FF;\n}\n",
         }
 
-    def test_surfaces_never_sit_further_from_text_than_the_base(self):
+    def test_mid_tone_bar_keeps_its_color_and_visible_chips(self):
         roles = pm.hyde_palette(self.write(self.nordic())).roles
-        base = contrast(roles["text"], roles["_bg"])
-        for key in ("surface1", "surface2", "surface3", "surface4", "overlay"):
+        # The theme's own bar color stays the base (HyDE's Nordic-Blue bar is that blue).
+        self.assertEqual(roles["_bg"], "#476A84")
+        steps = [roles[k] for k in ("surface1", "surface2", "surface3", "surface4", "overlay")]
+        self.assertEqual(len(set(steps)), len(steps))
+        # Chips (surface2) and their hover (surface3) stand out from the island (_bg).
+        for key in ("surface2", "surface3", "surface4"):
             with self.subTest(role=key):
-                self.assertLessEqual(contrast(roles["text"], roles[key]), base)
-        self.assertEqual(roles["_bg"], "#2E3440")
+                self.assertGreaterEqual(contrast(roles[key], roles["_bg"]), 1.25)
+        # Text still reads on every surface.
+        for key in ("surface1", "surface2", "surface3", "surface4", "overlay"):
+            with self.subTest(text_on=key):
+                self.assertGreaterEqual(contrast(roles["text"], roles[key]), 4.5)
+
+    def test_well_separated_surfaces_are_kept(self):
+        roles = pm.hyde_palette(self.write(FILES)).roles
+        self.assertEqual(roles["surface1"], "#242435")  # background → color0 at 0.15
 
     def test_bar_bg_is_kept_when_surfaces_are_not_inverted(self):
         # Catppuccin-Mocha: the bar (#11111B) is already the darkest base.
@@ -324,7 +335,11 @@ class HydePaletteTest(ThemeDirCase):
     def test_missing_kitty_keys_never_crash(self):
         files = dict(FILES, **{"kitty.theme": "x|y\nforeground #C0CAF5\ncolor7 #A9B1D6\n"})
         roles = pm.hyde_palette(self.write(files)).roles
-        self.assertEqual(roles["muted1"], "#A9B1D6")
+        # muted1 falls back to color7 (#A9B1D6), lifted toward white only as far as it
+        # needs to read on the cards: every channel is at least color7's.
+        m1 = [int(roles["muted1"][i:i + 2], 16) for i in (1, 3, 5)]
+        self.assertTrue(all(a >= b for a, b in zip(m1, (0xA9, 0xB1, 0xD6))), roles["muted1"])
+        self.assertNotEqual(roles["muted1"], roles["text"])
         for key in pm.ROLE_NAMES:
             with self.subTest(role=key):
                 self.assertRegex(roles[key], r"^#[0-9A-F]{6}$")
