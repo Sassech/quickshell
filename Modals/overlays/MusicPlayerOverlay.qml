@@ -3,9 +3,10 @@ pragma ComponentBehavior: Bound
 // qmllint disable uncreatable-type
 import QtQuick
 import Quickshell.Services.Mpris
+import "../../Components"
 
-// MusicPlayerOverlay — mini reproductor MPRIS estilo "Aurora Glass". NO usa la paleta Theme (se regenera al cambiar el wallpaper): todos los
-// colores se declaran acá. Sin blur real en LayerShell — el glassmorphism se simula con gradientes translúcidos.
+// MusicPlayerOverlay — mini reproductor MPRIS estilo "Aurora Glass", con los colores del tema activo (Theme).
+// Sin blur real en LayerShell — el glassmorphism se simula con gradientes translúcidos.
 OverlayWindow {
     id: root
 
@@ -114,7 +115,10 @@ OverlayWindow {
         onTriggered: root._syncPos()
     }
 
-    // Contenido (slot por defecto → contentArea) Capa 1: borde luminoso en gradiente (azul → cian → púrpura → magenta). border.color no acepta
+    // Un color del tema con otra opacidad.
+    function tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+
+    // Contenido (slot por defecto → contentArea) Capa 1: borde luminoso en gradiente (azul → cian → púrpura → acento). border.color no acepta
     // gradientes, así que el glow es una capa propia detrás de la tarjeta (que deja 1px de margen en cada lado).
     Rectangle {
         id: borderGlow
@@ -122,31 +126,31 @@ OverlayWindow {
         radius: 13
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0;  color: Qt.rgba(0.30, 0.55, 1.00, 0.60) }
-            GradientStop { position: 0.35; color: Qt.rgba(0.20, 0.85, 1.00, 0.60) }
-            GradientStop { position: 0.70; color: Qt.rgba(0.55, 0.40, 1.00, 0.60) }
-            GradientStop { position: 1.0;  color: Qt.rgba(1.00, 0.35, 0.85, 0.60) }
+            GradientStop { position: 0.0;  color: root.tint(Theme.blue, 0.60) }
+            GradientStop { position: 0.35; color: root.tint(Theme.sky, 0.60) }
+            GradientStop { position: 0.70; color: root.tint(Theme.purple, 0.60) }
+            GradientStop { position: 1.0;  color: root.tint(Theme.accent, 0.60) }
         }
     }
 
-    // Capa 2: tarjeta de vidrio azul oscuro translúcido (1px de margen).
+    // Capa 2: tarjeta de vidrio translúcido del fondo del tema (1px de margen).
     Rectangle {
         id: glassCard
         x: 1; y: 1
         width:  root.overlayWidth - 2
         height: root.overlayHeight - 2
         radius: 12
-        color:  Qt.rgba(0.08, 0.10, 0.22, 0.82)
+        color:  root.tint(Theme.surface1, 0.82)
         clip:   true
 
         // Glassmorphism simulado (sin blur real)
-        // Brillo interior cian → púrpura → magenta a baja opacidad.
+        // Brillo interior cian → púrpura → acento a baja opacidad.
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0.45, 0.95, 1.00, 1.0) }
-                GradientStop { position: 0.5; color: Qt.rgba(0.55, 0.40, 1.00, 1.0) }
-                GradientStop { position: 1.0; color: Qt.rgba(1.00, 0.40, 0.85, 1.0) }
+                GradientStop { position: 0.0; color: Theme.sky }
+                GradientStop { position: 0.5; color: Theme.purple }
+                GradientStop { position: 1.0; color: Theme.accent }
             }
             opacity: 0.20
         }
@@ -155,7 +159,7 @@ OverlayWindow {
             anchors.fill: parent
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "white" }
+                GradientStop { position: 0.0; color: Theme.text }
                 GradientStop { position: 0.5; color: "transparent" }
             }
             opacity: 0.08
@@ -167,7 +171,7 @@ OverlayWindow {
             x: 5; y: 5
             width: 82; height: 82
             radius: 8
-            color: Qt.rgba(1, 1, 1, 0.06)
+            color: root.tint(Theme.text, 0.06)
             clip:  true
             Image {
                 id: artImg
@@ -182,7 +186,7 @@ OverlayWindow {
                 visible: !artImg.visible
                 text: "󰝚"
                 font.pixelSize: 26
-                color: Qt.rgba(0.92, 0.94, 1.0, 0.5)
+                color: root.tint(Theme.text, 0.5)
             }
         }
 
@@ -205,7 +209,7 @@ OverlayWindow {
                 text: root.mprisPlayer?.trackTitle ?? "Sin reproductor"
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
-                color: Qt.rgba(0.92, 0.94, 1.0, 0.95)
+                color: Theme.text
                 elide: Text.ElideRight
             }
 
@@ -223,26 +227,26 @@ OverlayWindow {
                     width: 30
                     text: root.fmtMs(root.playerPos)
                     font.pixelSize: 9
-                    color: Qt.rgba(0.92, 0.94, 1.0, 0.6)
+                    color: Theme.muted1
                 }
                 Item {
                     id: progressBar
                     width: parent.width - 30 - 30 - 8
                     height: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    Rectangle { anchors.fill: parent; radius: 2; color: Qt.rgba(0, 0, 0, 0.35) }
+                    Rectangle { anchors.fill: parent; radius: 2; color: Theme.muted3 }
                     Rectangle {
                         width: parent.width * root._progress
                         height: parent.height
                         radius: 2
-                        color: Qt.rgba(0.95, 0.97, 1.0, 0.9)
+                        color: Theme.accent
                     }
                 }
                 Text {
                     width: 30
                     text: root.mprisPlayer?.lengthSupported ? root.fmtMs(root.mprisPlayer?.length ?? 0) : "0:00"
                     font.pixelSize: 9
-                    color: Qt.rgba(0.92, 0.94, 1.0, 0.6)
+                    color: Theme.muted1
                     horizontalAlignment: Text.AlignRight
                 }
             }
@@ -261,13 +265,13 @@ OverlayWindow {
                         id: ctrlBtn
                         required property var modelData
                         width: 26; height: 22; radius: 7
-                        color: ctrlHov.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                        color: ctrlHov.containsMouse ? root.tint(Theme.text, 0.12) : "transparent"
                         Behavior on color { ColorAnimation { duration: 100 } }
                         Text {
                             anchors.centerIn: parent
                             text: ctrlBtn.modelData.icon
                             font.pixelSize: ctrlBtn.modelData.big ? 15 : 13
-                            color: Qt.rgba(0.92, 0.94, 1.0, 0.9)
+                            color: Theme.text
                         }
                         MouseArea {
                             id: ctrlHov
