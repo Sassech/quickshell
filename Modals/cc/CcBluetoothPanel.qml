@@ -424,7 +424,7 @@ Rectangle {
                                         id: btProfileLabel; anchors.centerIn: parent
                                         text: btProfileBtn.modelData.label
                                         font.pixelSize: 8
-                                        color: btProfileBtn.isActive ? "white" : Theme.muted1
+                                        color: btProfileBtn.isActive ? Theme.cardBg3 : Theme.muted1
                                     }
                                     MouseArea {
                                         id: btProfileMA; anchors.fill: parent; hoverEnabled: true
