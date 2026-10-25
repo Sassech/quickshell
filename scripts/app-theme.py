@@ -97,8 +97,12 @@ def write_atomic(path, content):
 
 
 def edit_in_place(path, content):
-    """For the user's own config files: a symlinked one (e.g. into a dotfiles repo) stays a link."""
-    write_atomic(os.path.realpath(path), content)
+    """For the user's own config files: a symlinked one (e.g. into a dotfiles repo) stays a link,
+    and the file keeps its permissions."""
+    real = os.path.realpath(path)
+    mode = os.stat(real).st_mode & 0o7777
+    write_atomic(real, content)
+    os.chmod(real, mode)
 
 
 def read_text(path):

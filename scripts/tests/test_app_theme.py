@@ -255,6 +255,11 @@ class CavaTest(HomeCase):
         self.assertTrue(self.conf.is_symlink())
         self.assertIn(at.CAVA_BEGIN, real.read_text())
 
+    def test_file_mode_is_kept(self):
+        self.conf.chmod(0o755)
+        self.apply()
+        self.assertEqual(self.conf.stat().st_mode & 0o777, 0o755)
+
     def test_without_cava_config_it_is_skipped(self):
         self.conf.unlink()
         self.assertEqual(self.apply()[0], 0)
