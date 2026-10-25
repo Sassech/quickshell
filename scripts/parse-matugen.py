@@ -128,6 +128,12 @@ def readable(color, backs, ratio, toward=None):
     return toward
 
 
+def tertiary(color, muted2, backs):
+    """muted3 colors inactive tabs, hints and placeholders as much as borders: lift it
+    toward muted2 until it reads at 2.5:1, so it stays the dimmest text."""
+    return readable(color, backs, 2.5, toward=muted2)
+
+
 def strip_header(text):
     """Drops the HyDE `target|cmd` header, which always starts with a path."""
     first, _, rest = text.partition("\n")
@@ -251,7 +257,7 @@ def hyde_palette(theme_dir):
         "surface3":  surfaces[2],
         "surface4":  surfaces[3],
         "overlay":   surfaces[4],
-        "muted3":    mix(muted2, bg, 0.5),
+        "muted3":    tertiary(mix(muted2, bg, 0.5), muted2, (bg, surfaces[1])),
         "muted2":    muted2,
         "muted1":    muted1,
         "text":      text,
@@ -328,6 +334,7 @@ def matugen_palette(wallpaper):
         "warning":   c('tertiary',                  '#EEB8CA'),
         **FIXED,
     }
+    roles["muted3"] = tertiary(roles["muted3"], roles["muted2"], (roles["_bg"], roles["surface2"]))
     notes = {"_bg": "base color — internal use only"}
     notes.update({k: "no M3 equivalent — fixed" for k in FIXED})
     notes["blue"] += " (PowerSaver)"
