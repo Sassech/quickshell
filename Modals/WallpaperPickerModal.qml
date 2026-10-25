@@ -587,7 +587,8 @@ QmModalBase {
 
                         property bool isActive:  index === root._activeTab
                         property bool isSearch:  modelData.type === "search"
-                        property bool isHovered: tabItemMa.containsMouse
+                        // The close button sits above tabItemMa, so hovering it must keep the tab hovered.
+                        property bool isHovered: tabItemMa.containsMouse || closeFolderMa.containsMouse
 
                         width: tabContentRow.implicitWidth + 20
                         height: 32
@@ -603,6 +604,9 @@ QmModalBase {
                             id: tabContentRow
                             anchors.centerIn: parent
                             spacing: 4
+                            // Above tabItemMa (declared later, filling the tab): otherwise it takes
+                            // the clicks meant for the close button and the rename field.
+                            z: 1
 
                             // Ícono lupa para search
                             Text {
