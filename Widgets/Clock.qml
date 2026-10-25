@@ -6,7 +6,7 @@ import "../Components"
 Rectangle {
     id: root
     radius: Theme.radiusSmall
-    color: Theme.surface2
+    color: "transparent"
     implicitWidth: 210
     implicitHeight: 28
 
@@ -179,7 +179,7 @@ Rectangle {
             width: utcText.implicitWidth + 6
             height: 14
             radius: 3
-            color: Theme.surface3
+            color: "transparent"
             anchors.verticalCenter: parent.verticalCenter
 
             Text {

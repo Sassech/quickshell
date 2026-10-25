@@ -5,7 +5,7 @@ Rectangle {
     id: root
 
     radius: Theme.radiusSmall
-    color: Theme.surface2
+    color: "transparent"
     implicitWidth: weatherRow.implicitWidth + 16
     implicitHeight: 28
 

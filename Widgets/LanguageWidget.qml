@@ -9,7 +9,7 @@ Rectangle {
     implicitWidth:  labelRow.implicitWidth + 20
     implicitHeight: 24
     radius: Theme.radiusSmall
-    color: Theme.surface2
+    color: "transparent"
 
     property string layout:  "—"
     property string locale:  "—"
