@@ -5,6 +5,7 @@ singleton Paths 1.0 Paths.qml
 singleton OverlaysManager 1.0 OverlaysManager.qml
 singleton IconHelpers 1.0 IconHelpers.qml
 singleton AudioSettings 1.0 AudioSettings.qml
+singleton NotifSettings 1.0 NotifSettings.qml
 OverlayEntry 1.0 OverlayEntry.qml
 WeatherHelpers 1.0 WeatherHelpers.qml
 JsonProcess 1.0 JsonProcess.qml
