@@ -7,7 +7,7 @@ Rectangle {
     implicitWidth: 70
     implicitHeight: 24
     radius: Theme.radiusSmall
-    color: Theme.surface2
+    color: "transparent"
 
     readonly property bool batteryAvailable: SysData.batAvailable
     readonly property int  batteryLevel:     SysData.batPercent

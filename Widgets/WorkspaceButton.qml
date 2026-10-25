@@ -9,7 +9,7 @@ Rectangle {
     width: 28
     height: 28
     radius: Theme.radiusSmall
-    color: workspace.active ? Theme.accentDim : (mouseArea.containsMouse ? Theme.surface3 : Theme.surface4)
+    color: workspace.active ? Theme.accentDim : (mouseArea.containsMouse ? Theme.chipHover : "transparent")
 
     Behavior on color { ColorAnimation { duration: 100 } }
 

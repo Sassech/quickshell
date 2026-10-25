@@ -9,7 +9,7 @@ Rectangle {
     implicitWidth: 118
     implicitHeight: 24
     radius: Theme.radiusSmall
-    color: mouseArea.containsMouse ? Theme.surface3 : Theme.surface2
+    color: mouseArea.containsMouse ? Theme.chipHover : "transparent"
 
     property color accentColor: {
         if (!SysData.diskAvailable) return Theme.muted2

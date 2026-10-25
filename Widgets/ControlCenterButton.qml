@@ -7,7 +7,7 @@ Rectangle {
     signal clicked()
 
     width: 24; height: 24; radius: Theme.radiusSmall
-    color: ma.containsMouse ? Theme.surface3 : Theme.surface2
+    color: ma.containsMouse ? Theme.chipHover : "transparent"
     Behavior on color { ColorAnimation { duration: 100 } }
 
     Text {
