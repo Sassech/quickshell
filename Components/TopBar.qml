@@ -72,6 +72,7 @@ PanelWindow {
                 onClicked: root.clipboardClicked(root.screen)
             }
             IdleInhibitor { barWindow: root }
+            RecordingIndicator {}
 
             Weather {
                 id: weatherWidget
