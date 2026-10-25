@@ -16,11 +16,16 @@ Targets:
     gtk4    ~/.config/gtk-4.0/gtk.css with libadwaita's named colors. A previous
             gtk.css that is not ours (e.g. a symlink set by nwg-look) is
             imported first, so its theme stays underneath ours.
+    cava    A marked [color] gradient block at the end of ~/.config/cava/config
+            (skipped when cava never ran), then SIGUSR2 to reload it live.
+    btop    ~/.config/btop/themes/quickshell.theme, selected in btop.conf when
+            that file exists.
 """
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 
 USAGE = "Usage: app-theme.py apply <palette.json>"
@@ -34,6 +39,8 @@ ROLE_NAMES = (
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 GTK_MARK = "/* quickshell app theme (managed by app-theme.py) */"
+CAVA_BEGIN = "### quickshell colors (managed by app-theme.py) ###"
+CAVA_END = "### end quickshell colors ###"
 
 
 class PaletteError(Exception):
@@ -81,6 +88,11 @@ def write_atomic(path, content):
         except OSError:
             pass
         raise
+
+
+def edit_in_place(path, content):
+    """For the user's own config files: a symlinked one (e.g. into a dotfiles repo) stays a link."""
+    write_atomic(os.path.realpath(path), content)
 
 
 def read_text(path):
@@ -142,8 +154,94 @@ def apply_gtk4(p):
     return "gtk4"
 
 
+# ── cava ─────────────────────────────────────────────────────────────────────
+def _rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t):
+    """Color t of the way from a to b."""
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(_rgb(a), _rgb(b)))
+
+
+def cava_gradient(p):
+    """8 colors bottom to top: accentDim → accent, then accent → accent2."""
+    low = [mix(p["accentDim"], p["accent"], i / 4) for i in range(4)]
+    high = [mix(p["accent"], p["accent2"], i / 3) for i in range(4)]
+    return low + high
+
+
+def signal_cava():
+    """SIGUSR2 makes a running cava reload its colors."""
+    subprocess.run(["pkill", "-USR2", "-x", "cava"], capture_output=True, check=False)
+
+
+def apply_cava(p):
+    conf = os.path.join(config_dir(), "cava", "config")
+    text = read_text(conf)
+    if text is None:
+        if os.path.exists(conf):
+            raise OSError(f"cannot read {conf}")
+        return None  # cava never ran: nothing to theme
+    # A later [color] section overrides the user's keys; the user's own stays above.
+    if CAVA_BEGIN in text:
+        text = text[:text.index(CAVA_BEGIN)]
+    block = [CAVA_BEGIN, "[color]", "gradient = 1", "gradient_count = 8"]
+    block += [f"gradient_color_{i} = '{c}'" for i, c in enumerate(cava_gradient(p), 1)]
+    block.append(CAVA_END)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    edit_in_place(conf, text + "\n".join(block) + "\n")
+    signal_cava()
+    return "cava"
+
+
+# ── btop ─────────────────────────────────────────────────────────────────────
+def btop_theme(p):
+    return (
+        ("main_bg", p["_bg"]), ("main_fg", p["text"]), ("title", p["text"]),
+        ("hi_fg", p["accent"]), ("selected_bg", p["surface3"]), ("selected_fg", p["accent"]),
+        ("inactive_fg", p["muted2"]), ("graph_text", p["muted1"]), ("meter_bg", p["surface3"]),
+        ("proc_misc", p["accent2"]), ("cpu_box", p["muted3"]), ("mem_box", p["muted3"]),
+        ("net_box", p["muted3"]), ("proc_box", p["muted3"]), ("div_line", p["muted3"]),
+        ("temp_start", p["success"]), ("temp_mid", p["warning"]), ("temp_end", p["error"]),
+        ("cpu_start", p["accent2"]), ("cpu_mid", p["accent"]), ("cpu_end", p["error"]),
+        ("free_start", p["success"]), ("free_mid", p["success"]), ("free_end", p["accent2"]),
+        ("cached_start", p["blue"]), ("cached_mid", p["blue"]), ("cached_end", p["sky"]),
+        ("available_start", p["yellow"]), ("available_mid", p["yellow"]), ("available_end", p["warning"]),
+        ("used_start", p["purple"]), ("used_mid", p["accent"]), ("used_end", p["error"]),
+        ("download_start", p["accentDim"]), ("download_mid", p["accent"]), ("download_end", p["accent2"]),
+        ("upload_start", p["accentDim"]), ("upload_mid", p["purple"]), ("upload_end", p["accent"]),
+        ("process_start", p["accent2"]), ("process_mid", p["accent"]), ("process_end", p["error"]),
+    )
+
+
+BTOP_THEME_RE = re.compile(r"^[ \t]*color_theme[ \t]*=.*$", re.M)
+
+
+def apply_btop(p):
+    base = os.path.join(config_dir(), "btop")
+    lines = ["# quickshell theme (managed by app-theme.py)"]
+    lines += [f'theme[{key}]="{value}"' for key, value in btop_theme(p)]
+    write_atomic(os.path.join(base, "themes", "quickshell.theme"), "\n".join(lines) + "\n")
+    conf = os.path.join(base, "btop.conf")
+    text = read_text(conf)
+    if text is not None:
+        wanted = 'color_theme = "quickshell"'
+        if BTOP_THEME_RE.search(text):
+            new = BTOP_THEME_RE.sub(wanted, text, count=1)
+        else:
+            new = text + ("" if not text or text.endswith("\n") else "\n") + wanted + "\n"
+        if new != text:
+            edit_in_place(conf, new)
+    return "btop"
+
+
 TARGETS = (
     ("gtk4", apply_gtk4),
+    ("cava", apply_cava),
+    ("btop", apply_btop),
 )
 
 
