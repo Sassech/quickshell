@@ -110,6 +110,17 @@ def luminance(hex_color):
     return sum(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
+def contrast(a, b):
+    """WCAG contrast ratio, computed independently of the script."""
+    def lum(h):
+        h = h.lstrip("#")
+        chans = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        chans = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
+        return 0.2126 * chans[0] + 0.7152 * chans[1] + 0.0722 * chans[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 class ThemeDirCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -214,7 +225,8 @@ class HydePaletteTest(ThemeDirCase):
     def test_full_mapping(self):
         roles = pm.hyde_palette(self.write(FILES)).roles
         want = {
-            "_bg": "#11111B", "text": "#CDD6F4", "muted1": "#A1A8C9", "muted2": "#43465A",
+            # muted2: color8 (#43465A) lifted toward text until it reads at 3:1.
+            "_bg": "#11111B", "text": "#CDD6F4", "muted1": "#A1A8C9", "muted2": "#81879F",
             "accent": "#CBA6F7", "accentDim": "#A6ADC8", "accent2": "#F2D5CF",
             "error": "#F38BA8", "success": "#A6E3A1", "yellow": "#F9E2AF", "warning": "#F9E2AF",
             "blue": "#87B0F9", "purple": "#F5C2E7", "sky": "#94E2D5",
@@ -257,6 +269,57 @@ class HydePaletteTest(ThemeDirCase):
         self.assertTrue(roles["accentDim"].startswith("#"))
         os.unlink(self.dir / "rofi.theme")
         self.assertEqual(pm.hyde_palette(str(self.dir)).roles["_bg"], "#1E1E2E")
+
+    def nordic(self, rofi_br="#A6A6A6"):
+        """Nordic-Blue shape: a mid-blue bar over a darker terminal background."""
+        return {
+            "kitty.theme": "x|y\nforeground #D8DEE9\nbackground #2E3440\ncolor0 #3B4252\n"
+                           "color8 #4C566A\ncolor4 #81A1C1\ncolor15 #ECEFF4\n",
+            "waybar.theme": "x|y\n@define-color main-bg #476A84;\n@define-color wb-act-bg #5A7D99;\n",
+            "rofi.theme": "x|y\n* {\n    main-bg: #476A84E6;\n    main-br: " + rofi_br + "FF;\n}\n",
+        }
+
+    def test_surfaces_never_sit_further_from_text_than_the_base(self):
+        roles = pm.hyde_palette(self.write(self.nordic())).roles
+        base = contrast(roles["text"], roles["_bg"])
+        for key in ("surface1", "surface2", "surface3", "surface4", "overlay"):
+            with self.subTest(role=key):
+                self.assertLessEqual(contrast(roles["text"], roles[key]), base)
+        self.assertEqual(roles["_bg"], "#2E3440")
+
+    def test_bar_bg_is_kept_when_surfaces_are_not_inverted(self):
+        # Catppuccin-Mocha: the bar (#11111B) is already the darkest base.
+        self.assertEqual(pm.hyde_palette(self.write(FILES)).roles["_bg"], "#11111B")
+
+    def test_text_on_accent_stays_readable(self):
+        # The shell draws _bg-colored text on accent (active workspace, buttons).
+        for br in ("#A6A6A6", "#31748F", "#2E3440"):
+            with self.subTest(accent=br):
+                roles = pm.hyde_palette(self.write(self.nordic(br))).roles
+                self.assertGreaterEqual(contrast(roles["accent"], roles["_bg"]), 4.5)
+
+    def test_secondary_text_stays_readable_on_base_and_cards(self):
+        for files in (self.nordic(), FILES):
+            roles = pm.hyde_palette(self.write(files)).roles
+            for bg in ("_bg", "overlay"):
+                with self.subTest(theme=files["kitty.theme"][:30], bg=bg):
+                    self.assertGreaterEqual(contrast(roles["text"], roles[bg]), 4.5)
+                    self.assertGreaterEqual(contrast(roles["muted1"], roles[bg]), 4.5)
+                    self.assertGreaterEqual(contrast(roles["muted2"], roles[bg]), 3.0)
+
+    def test_readable_accent_is_kept_unchanged(self):
+        self.assertEqual(pm.hyde_palette(self.write(FILES)).roles["accent"], "#CBA6F7")
+
+    def test_light_theme_base_is_not_the_accent(self):
+        # Catppuccin-Latte shape: light terminal, mid-grey bar equal to the rofi border.
+        files = {
+            "kitty.theme": "x|y\nforeground #4C4F69\nbackground #EFF1F5\ncolor0 #5C5F77\ncolor4 #1E66F5\n",
+            "waybar.theme": "x|y\n@define-color main-bg #9CA0B0;\n",
+            "rofi.theme": "x|y\n* {\n    main-bg: #9CA0B0E6;\n    main-br: #9CA0B0FF;\n}\n",
+        }
+        roles = pm.hyde_palette(self.write(files)).roles
+        self.assertGreaterEqual(contrast(roles["accent"], roles["_bg"]), 4.5)
+        self.assertGreaterEqual(contrast(roles["text"], roles["_bg"]), 4.5)
 
     def test_missing_kitty_keys_never_crash(self):
         files = dict(FILES, **{"kitty.theme": "x|y\nforeground #C0CAF5\ncolor7 #A9B1D6\n"})

@@ -102,6 +102,32 @@ def mix(a, b, t):
 
 
 # ── HyDE theme files ──────────────────────────────────────────────────────────
+def _luminance(hex_color):
+    def lin(c):
+        c /= 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = _rgb(hex_color)
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast(a, b):
+    """WCAG contrast ratio between two #RRGGBB colors (1.0 to 21.0)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable(color, backs, ratio, toward=None):
+    """color, moved toward `toward` (default: white on dark backs, black on light ones)
+    until it reaches `ratio` against every back. Already readable colors are kept."""
+    if toward is None or contrast(toward, backs[0]) < ratio:
+        toward = "#FFFFFF" if _luminance(backs[0]) < 0.18 else "#000000"
+    for step in range(21):
+        candidate = mix(color, toward, step / 20)
+        if all(contrast(candidate, b) >= ratio for b in backs):
+            return candidate
+    return toward
+
+
 def strip_header(text):
     """Drops the HyDE `target|cmd` header, which always starts with a path."""
     first, _, rest = text.partition("\n")
@@ -203,20 +229,35 @@ def hyde_palette(theme_dir):
     bg = _first(waybar.get("main-bg"), rofi.get("main-bg"), term_bg)
     text = _first(k("foreground"), waybar.get("main-fg"), rofi.get("main-fg"), "#E6E1E9")
     black = _first(k("color0"), mix(term_bg, text, 0.25))
-    muted2 = _first(k("color8"), k("color0"), mix(text, bg, 0.5))
-    accent = _first(rofi.get("main-br"), border[0] if border else None, k("color4"), "#CDBDFF")
+    # Surfaces climb from the terminal background toward color0.
+    surfaces = [mix(term_bg, black, t) for t in (0.15, 0.30, 0.45, 0.60, 0.75)]
+    # The shell layers surfaces over _bg and draws _bg-colored text on the accent, so
+    # _bg must be the base the surfaces climb from. A bar color that sits closer to the
+    # text than the surfaces (Nordic-Blue's mid blue, Rose-Pine's raised base) would
+    # invert that order: fall back to the terminal background.
+    if contrast(text, surfaces[1]) > contrast(text, bg):
+        bg = term_bg
+    # Text roles are checked against the base and the lightest card they sit on.
+    backs = (bg, surfaces[-1])
+    text = readable(text, backs, 4.5)
+    muted2 = readable(_first(k("color8"), k("color0"), mix(text, bg, 0.5)), backs, 3.0, toward=text)
+    muted1 = readable(_first(k("color15"), k("color7"), text), backs, 4.5)
+    accent_candidates = [c for c in (rofi.get("main-br"), border[0] if border else None,
+                                     k("color4")) if c]
+    accent = next((c for c in accent_candidates if contrast(c, bg) >= 4.5), None)
+    if accent is None:
+        accent = readable(_first(*accent_candidates, "#CDBDFF"), (bg,), 4.5)
 
     roles = {
         "_bg":       bg,
-        # Surfaces climb from the terminal background toward color0.
-        "surface1":  mix(term_bg, black, 0.15),
-        "surface2":  mix(term_bg, black, 0.30),
-        "surface3":  mix(term_bg, black, 0.45),
-        "surface4":  mix(term_bg, black, 0.60),
-        "overlay":   mix(term_bg, black, 0.75),
+        "surface1":  surfaces[0],
+        "surface2":  surfaces[1],
+        "surface3":  surfaces[2],
+        "surface4":  surfaces[3],
+        "overlay":   surfaces[4],
         "muted3":    mix(muted2, bg, 0.5),
         "muted2":    muted2,
-        "muted1":    _first(k("color15"), k("color7"), text),
+        "muted1":    muted1,
         "text":      text,
         "accent":    accent,
         "accentDim": _first(waybar.get("wb-act-bg"), mix(accent, bg, 0.6)),
