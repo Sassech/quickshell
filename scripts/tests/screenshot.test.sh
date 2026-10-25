@@ -32,11 +32,13 @@ EOF
 cat > "$BIN/tesseract" <<'EOF'
 #!/usr/bin/env bash
 echo "tesseract $*" >> "$CALL_LOG"
+[[ "${TESS_FAIL:-0}" == 1 ]] && { echo "Error opening data file" >&2; exit 1; }
 printf '%s' "${OCR_TEXT-}"
 EOF
 cat > "$BIN/wl-copy" <<'EOF'
 #!/usr/bin/env bash
 echo "wl-copy $*" >> "$CALL_LOG"
+[[ "${COPY_FAIL:-0}" == 1 ]] && exit 1
 cat > "$CLIP"
 EOF
 cat > "$BIN/notify-send" <<'EOF'
@@ -83,6 +85,18 @@ OCR_TEXT=$'  \n' run ocr; rc=$?
 check "ocr with no text exits non-zero" test "$rc" -ne 0
 check "ocr with no text leaves the clipboard alone" test ! -e "$CLIP"
 check "ocr with no text says so" grep -q '^notify-send .*No text found' "$LOG"
+
+OCR_TEXT='-dash text' run ocr
+check "ocr text starting with a dash is passed after --" grep -q '^notify-send .* -- Text copied -dash text' "$LOG"
+
+OCR_TEXT=hola TESS_FAIL=1 run ocr; rc=$?
+check "ocr with a failing tesseract exits non-zero" test "$rc" -ne 0
+check "ocr with a failing tesseract reports the failure, not missing text" grep -q '^notify-send .*OCR failed' "$LOG"
+check "ocr with a failing tesseract leaves the clipboard alone" test ! -e "$CLIP"
+
+OCR_TEXT=hola COPY_FAIL=1 run ocr; rc=$?
+check "ocr with a failing wl-copy exits non-zero" test "$rc" -ne 0
+check "ocr with a failing wl-copy says so" grep -q '^notify-send .*Could not copy' "$LOG"
 
 rm "$BIN/tesseract"
 run ocr; rc=$?

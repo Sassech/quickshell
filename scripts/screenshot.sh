@@ -17,7 +17,7 @@ MODE="${1:-region}"
 
 need() {
     command -v "$1" >/dev/null && return 0
-    notify-send --urgency=normal "Screenshot" "$1 is not installed"
+    notify-send --urgency=normal -- "Screenshot" "$1 is not installed"
     exit 1
 }
 
@@ -34,15 +34,22 @@ case "$MODE" in
     ocr)
         need tesseract
         TMP="$(mktemp --suffix=.png)"
-        trap 'rm -f "$TMP"' EXIT
+        trap 'rm -f "$TMP" "$TMP.txt"' EXIT
         grimblast --freeze save area "$TMP" || exit 1
-        TEXT="$(tesseract "$TMP" - -l eng+spa 2>/dev/null | sed -e 's/[[:space:]]*$//' -e '/./,$!d')"
-        if [[ -z "${TEXT//[[:space:]]/}" ]]; then
-            notify-send --urgency=normal --expire-time=4000 "Screenshot" "No text found"
+        if ! RAW="$(tesseract "$TMP" - -l eng+spa 2>&1 >"$TMP.txt")"; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "OCR failed: ${RAW:-tesseract error}"
             exit 1
         fi
-        printf '%s' "$TEXT" | wl-copy
-        notify-send --urgency=normal --expire-time=4000 "Text copied" "$TEXT"
+        TEXT="$(sed -e 's/[[:space:]]*$//' -e '/./,$!d' "$TMP.txt")"
+        if [[ -z "${TEXT//[[:space:]]/}" ]]; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "No text found"
+            exit 1
+        fi
+        if ! printf '%s' "$TEXT" | wl-copy; then
+            notify-send --urgency=normal --expire-time=4000 -- "Screenshot" "Could not copy the text"
+            exit 1
+        fi
+        notify-send --urgency=normal --expire-time=4000 -- "Text copied" "$TEXT"
         exit 0
         ;;
 
