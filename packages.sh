@@ -10,13 +10,14 @@ set -uo pipefail
 # ── Optional groups — opt-in, checked by rpm package name ─────────────────────
 # Mirrors HyDE's package lists (incl. its commented-out extras); see docs/HYDE-PORT.md §5.
 # `code` needs the Microsoft repo; `steam` needs RPM Fusion nonfree.
+# udiskie - optional
 declare -A OPTIONAL_GROUPS=(
   ["theming"]="kvantum qt5ct qt6ct nwg-look hyprpicker hyprsunset jetbrains-mono-fonts google-noto-emoji-fonts google-noto-sans-cjk-fonts"
-  ["shell"]="starship fastfetch fzf bat eza duf zsh-autosuggestions zsh-syntax-highlighting trash-cli"
-  ["dev"]="code neovim vim-enhanced lua luarocks"
-  ["media"]="obs-studio wf-recorder wl-screenrec satty"
-  ["gaming"]="steam gamemode mangohud gamescope lutris"
-  ["utils"]="udiskie pavucontrol pamixer blueman zbar nwg-displays"
+  ["shell"]="fastfetch fzf bat eza duf zsh-autosuggestions zsh-syntax-highlighting"
+  ["dev"]="code"
+  ["media"]="wf-recorder wl-screenrec satty"
+  ["gaming"]="steam gamemode mangohud lutris"
+  ["utils"]="nwg-displays"
 )
 
 usage() {
