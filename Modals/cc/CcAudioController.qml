@@ -67,7 +67,7 @@ QtObject {
             if (root._audioSinkAvail[name] !== true) continue
             out.push({
                 id: name,
-                label: _audioFormatDesc(node.description, name),
+                label: AudioSettings.deviceName(node),
                 icon:  _audioSinkIcon(name),
                 active: name === activeName,
                 node:  node
@@ -123,7 +123,7 @@ QtObject {
             if (root._audioSourceAvail[name] !== true) continue
             out.push({
                 id: name,
-                label: _audioFormatDesc(node.description, name),
+                label: AudioSettings.deviceName(node),
                 icon:  _audioSourceIcon(name),
                 active: name === activeName,
                 node:  node
@@ -148,18 +148,6 @@ QtObject {
         if (n.includes("usb")) return "󱊣"
         if (n.includes("webcam") || n.includes("camera")) return "󰄀"
         return "󰍹"
-    }
-
-    function _audioFormatDesc(desc, name) {
-        if (desc && desc !== "" && desc !== "(null)") return desc
-        var n = (name || "")
-            .replace(/^alsa_(output|input)\./, "")
-            .replace(/^bluez_(output|input)\.[0-9A-Fa-f:_]+$/, "Bluetooth")
-            .replace(/^bluez_(output|input)\./, "Bluetooth: ")
-            .replace(/pci-[0-9a-f]{4}_[0-9a-f]{2}_[0-9a-f]{2}\.\d+\./, "")
-            .replace(/usb-[^.]+\./, "USB: ")
-            .replace(/[-_.]+/g, " ").trim()
-        return n.replace(/\b\w/g, function(c) { return c.toUpperCase() })
     }
 
     // Tokens entre paréntesis de un nombre de perfil ALSA
@@ -305,19 +293,8 @@ QtObject {
             var activeName = root.defaultSink?.name ?? ""
             for (var i = 0; i < data.length; i++) {
                 var s = data[i]; var name = s.name || ""; if (!name) continue
-                var ports = s.ports || []
-                var ok = true
-                if (ports.length > 0) {
-                    ok = false
-                    for (var p = 0; p < ports.length; p++) {
-                        var port = ports[p]
-                        var av = (port.availability || "").toString().toLowerCase()
-                        var ptype = (port.type || "").toString().toLowerCase()
-                        // Solo HDMI/DisplayPort dependen de un cable físico real
-                        var requiresCable = (ptype === "hdmi" || ptype === "displayport")
-                        if (!requiresCable || av !== "not available") { ok = true; break }
-                    }
-                }
+                // Solo HDMI/DisplayPort dependen de un cable físico real
+                var ok = AudioSettings.portsAvailable(s)
                 // Nunca ocultar el sink activo ahora mismo
                 if (name === activeName) ok = true
                 map[name] = ok
@@ -336,19 +313,8 @@ QtObject {
             for (var i = 0; i < data.length; i++) {
                 var s = data[i]; var name = s.name || ""
                 if (!name || name.endsWith(".monitor")) continue
-                var ports = s.ports || []
-                var ok = true
-                if (ports.length > 0) {
-                    ok = false
-                    for (var p = 0; p < ports.length; p++) {
-                        var port = ports[p]
-                        var av = (port.availability || "").toString().toLowerCase()
-                        var ptype = (port.type || "").toString().toLowerCase()
-                        // Mismo criterio que en sinks: solo HDMI/DisplayPort
-                        var requiresCable = (ptype === "hdmi" || ptype === "displayport")
-                        if (!requiresCable || av !== "not available") { ok = true; break }
-                    }
-                }
+                // Solo HDMI/DisplayPort dependen de un cable físico real
+                var ok = AudioSettings.portsAvailable(s)
                 // Nunca ocultar la fuente activa ahora mismo
                 if (name === activeName) ok = true
                 map[name] = ok

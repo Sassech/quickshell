@@ -38,7 +38,6 @@ Column {
     required property var    powerLabelFn
     required property var    powerIconFn
     required property var    fmtTimeFn
-    required property var    audioFormatDescFn
 
     signal openWifi()
     signal openBluetooth()
@@ -126,7 +125,7 @@ Column {
             subtitle: {
                 var sink = root.defaultSink
                 if (!sink) return "No output"
-                return root.audioFormatDescFn(sink.description, sink.name ?? "")
+                return AudioSettings.deviceName(sink)
             }
             onClicked: () => root.openAudio()
         }

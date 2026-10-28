@@ -972,12 +972,25 @@ ShellRoot {
                     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
     }
 
+    // Quickshell's PwNode has no port availability, so ask pactl first: an HDMI/DP sink with no
+    // monitor plugged in is refused by WirePlumber and the cycle would get stuck on it.
+    JsonProcess {
+        id: audioOutputsProc
+        command: ["bash", "-c", "LANG=C pactl --format=json list sinks 2>/dev/null"]
+        onParsed: data => root._cycleAudioOutput(data)
+    }
+
     function _audioOutputCmd(cmd) {
-        if ((cmd ?? "").trim() !== "next") return
-        const outputs = root._audioOutputs()
-        if (outputs.length < 2) return
-        const cur = outputs.findIndex(n => n === Pipewire.defaultAudioSink)
-        const next = outputs[(cur + 1) % outputs.length]
+        if ((cmd ?? "").trim() !== "next" || audioOutputsProc.running) return
+        audioOutputsProc.running = true
+    }
+
+    function _cycleAudioOutput(sinks) {
+        const usable = (Array.isArray(sinks) ? sinks : [])
+            .filter(s => s?.name && AudioSettings.portsAvailable(s))
+            .map(s => s.name)
+        const next = AudioSettings.nextOutput(root._audioOutputs(), Pipewire.defaultAudioSink, usable)
+        if (!next) return
         Pipewire.preferredDefaultAudioSink = next
         // Mover también los streams que ya suenan (mismo criterio que el panel de audio del CC).
         Quickshell.execDetached(["bash", "-c",

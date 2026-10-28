@@ -191,7 +191,6 @@ PanelWindow {
     function setDefaultSink(entry) { audioCtrl.setDefaultSink(entry) }
     function setDefaultSource(entry) { audioCtrl.setDefaultSource(entry) }
     function loadAudioDevices()    { audioCtrl.loadAudioDevices() }
-    function _audioFormatDesc(desc, name) { return audioCtrl._audioFormatDesc(desc, name) }
 
     function btSanitizeMac(mac)          { return btCtrl.btSanitizeMac(mac) }
     function btRunNextCodecQuery()        { btCtrl.btRunNextCodecQuery() }
@@ -341,7 +340,6 @@ PanelWindow {
                     powerLabelFn:         root._powerLabel
                     powerIconFn:          root._powerIcon
                     fmtTimeFn:            root._fmtTime
-                    audioFormatDescFn:    root._audioFormatDesc
 
                     onOpenWifi: {
                         root._activePanel = "wifi"

@@ -56,7 +56,7 @@ OsdBase {
         if (v !== undefined && v !== null && !isNaN(v)) root._volumePct = Math.round(v * 100)
         const m = root.node?.audio?.muted
         if (m !== undefined && m !== null) root._muted = m
-        root._nodeName = root.node?.nickname || root.node?.description || root.node?.name || ""
+        root._nodeName = AudioSettings.deviceName(root.node)
     }
 
     function show(kind) {
