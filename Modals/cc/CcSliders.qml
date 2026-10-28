@@ -59,8 +59,8 @@ Column {
         icon:       root.nightLightOn ? "󰖔" : IconHelpers.brightIcon(root.brightness)
         iconButton: true
         label: {
-            if (root.nightLightError) return "Night light failed"
-            return root.brightness + "%" + (root.nightLightOn ? " · Night" : "")
+            if (root.nightLightError) return "Error"
+            return root.brightness + "%"
         }
         labelColor: root.nightLightError ? Theme.error : Theme.muted1
         onSetValue:    v => root.setBrightness(Math.round(v))
