@@ -3,7 +3,8 @@ import Quickshell
 import Quickshell.Io
 import "../Components"
 
-// Visible only while scripts/screenrecord.sh is recording; click stops it.
+// Visible only while scripts/screenrecord.sh is recording; click stops it. When the
+// microphone is one of the recorded sources, a mic button mutes it in the recording only.
 Rectangle {
     id: root
 
@@ -11,12 +12,14 @@ Rectangle {
     property bool recording: false
     property real _startMs: 0
     property string elapsed: "0:00"
+    // "" (mic not recorded) | "live" | "muted"
+    property string micState: ""
 
     visible: recording
     width:   visible ? recRow.implicitWidth + 12 : 0
     height:  24
     radius:  Theme.radiusSmall
-    color:   mouseArea.containsMouse ? Theme.chipHover : "transparent"
+    color:   stopArea.containsMouse ? Theme.chipHover : "transparent"
 
     Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -30,6 +33,14 @@ Rectangle {
         onLoadFailed: root._setRecording(false)
     }
 
+    FileView {
+        id: micFile
+        path: root.statePath + ".mic"
+        printErrors: false
+        onLoaded: root.micState = micFile.text().trim()
+        onLoadFailed: root.micState = ""
+    }
+
     Timer {
         interval: 1000
         running: true
@@ -37,6 +48,7 @@ Rectangle {
         triggeredOnStart: true
         onTriggered: {
             stateFile.reload()
+            micFile.reload()
             if (root.recording) root.elapsed = root._format(Math.floor((Date.now() - root._startMs) / 1000))
         }
     }
@@ -63,6 +75,22 @@ Rectangle {
         // qmllint enable signal-handler-parameters
     }
 
+    Process {
+        id: micProc
+        command: ["bash", Paths.scripts + "/screenrecord.sh", "mic", "toggle"]
+        // qmllint disable signal-handler-parameters
+        onExited: micFile.reload()
+        // qmllint enable signal-handler-parameters
+    }
+
+    MouseArea {
+        id: stopArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: stopProc.running = true
+    }
+
     Row {
         id: recRow
         anchors.centerIn: parent
@@ -87,13 +115,29 @@ Rectangle {
             color: Theme.text
             font.pixelSize: 11
         }
-    }
 
-    MouseArea {
-        id: mouseArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: stopProc.running = true
+        // Mic mute for the recording only (the system mic is untouched)
+        Rectangle {
+            visible: root.micState !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            width: 20; height: 20
+            radius: 10
+            color: micArea.containsMouse ? Theme.hover : "transparent"
+
+            Text {
+                anchors.centerIn: parent
+                text: root.micState === "muted" ? "󰍭" : "󰍬"
+                color: root.micState === "muted" ? Theme.error : Theme.text
+                font.pixelSize: 13
+            }
+
+            MouseArea {
+                id: micArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: micProc.running = true
+            }
+        }
     }
 }
