@@ -109,6 +109,7 @@ declare -A MAPPED_PKGS=(
   ["xdg-open"]="xdg-utils"      # qs-helper spotlight file open
   ["pactl"]="pipewire-pulse"     # audio: CC card profiles + bt-codec.sh
   ["wpctl"]="wireplumber"        # audio: volume fallback (OSD/Cava/fifo)
+  ["pw-link"]="pipewire-utils"   # screenrecord.sh: per-source audio routing (pw-link, pw-dump)
 )
 
 # ── Packages with no binary — checked via systemd service ─────────────────────
