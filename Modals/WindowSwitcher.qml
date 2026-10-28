@@ -2,20 +2,31 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import "../Components"
+import "../Components/window-address.js" as WindowAddress
 
 // WindowSwitcher — alt-tab. Lists windows in most-recently-used order
 // (`qs-helper window-list`, which also resolves each app's name and icon) and
-// preselects the previous one. Each
+// preselects the previous one. Each card shows a screencopy of the window
+// (live for the selected one), falling back to the app icon. Each
 // ALT+TAB while open advances the selection (shell.qml calls step()); releasing
 // ALT, Enter or a click focuses the selection; Escape cancels.
 QmModalBase {
     id: root
 
-    cardWidth: Math.min(720, Math.max(360, list.count * 120 + 40))
-    cardHeight: 176
+    // Grid of up to 5 columns × 2 rows; more windows scroll to keep the selection in view.
+    readonly property int _columns: 5
+    readonly property int _rows: 2
+    readonly property int _gap: 8
+    readonly property int _cellWidth: 216
+    readonly property int _cellHeight: 204
+    readonly property int _shownColumns: Math.max(1, Math.min(root._columns, list.count))
+    readonly property int _shownRows: Math.max(1, Math.min(root._rows, Math.ceil(list.count / root._columns)))
+    cardWidth: Math.max(360, root._shownColumns * (root._cellWidth + root._gap) - root._gap + 32)
+    cardHeight: root._shownRows * (root._cellHeight + root._gap) - root._gap + 32
     focusCard: false
     WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
@@ -31,6 +42,11 @@ QmModalBase {
         root.visible = true
         clientsProc.running = true
         keyCatcher.forceActiveFocus()
+    }
+
+    function _toplevelFor(address) {
+        const t = Hyprland.toplevels.values.find(t => WindowAddress.sameAddress(t.address, address))
+        return t?.wayland ?? null
     }
 
     function step(delta) {
@@ -75,6 +91,8 @@ QmModalBase {
             else if (event.key === Qt.Key_Backtab) { root.step(-1); event.accepted = true }
             else if (event.key === Qt.Key_Right) { root.step(1); event.accepted = true }
             else if (event.key === Qt.Key_Left) { root.step(-1); event.accepted = true }
+            else if (event.key === Qt.Key_Down) { root.step(root._columns); event.accepted = true }
+            else if (event.key === Qt.Key_Up) { root.step(-root._columns); event.accepted = true }
             else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.activate(); event.accepted = true }
             else if (event.key === Qt.Key_Escape) { root.close(); event.accepted = true }
         }
@@ -91,15 +109,22 @@ QmModalBase {
         font.pixelSize: 12
     }
 
-    ListView {
+    GridView {
         id: list
-        anchors { fill: parent; margins: 16 }
-        orientation: ListView.Horizontal
-        spacing: 8
+        // Cells include the trailing gap, so the right/bottom margins give it back: the width
+        // then fits exactly _columns cells.
+        anchors {
+            fill: parent
+            leftMargin: 16; topMargin: 16
+            rightMargin: 16 - root._gap; bottomMargin: 16 - root._gap
+        }
+        cellWidth: root._cellWidth + root._gap
+        cellHeight: root._cellHeight + root._gap
         clip: true
         model: root.windows
         currentIndex: root.selected
         highlightMoveDuration: 120
+        highlightFollowsCurrentItem: true
         interactive: false
 
         delegate: Rectangle {
@@ -108,7 +133,7 @@ QmModalBase {
             required property int index
             readonly property bool isSelected: index === root.selected
 
-            width: 112; height: list.height
+            width: root._cellWidth; height: root._cellHeight
             radius: 10
             color: isSelected ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.20)
                  : (cellMa.containsMouse ? Theme.chipHover : "transparent")
@@ -120,33 +145,61 @@ QmModalBase {
                 anchors { fill: parent; margins: 8 }
                 spacing: 6
 
-                Item {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 48; Layout.preferredHeight: 48
+                // Window preview (16:10 box); the app icon stands in until a frame arrives.
+                Rectangle {
+                    id: thumbBox
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.round(width * 10 / 16)
+                    radius: 6
+                    color: Theme.surface2
+                    clip: true
+
+                    ScreencopyView {
+                        id: preview
+                        readonly property real ratio: sourceSize.height > 0 ? sourceSize.width / sourceSize.height : 16 / 10
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width, parent.height * ratio)
+                        height: width / ratio
+                        captureSource: root.visible ? root._toplevelFor(cell.modelData.address) : null
+                        constraintSize: Qt.size(thumbBox.width * 2, thumbBox.height * 2)
+                        live: cell.isSelected
+                        visible: hasContent
+                    }
 
                     Image {
                         id: appIcon
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48; height: 48
                         source: cell.modelData.iconPath ? "file://" + cell.modelData.iconPath : ""
                         sourceSize.width: 48; sourceSize.height: 48
-                        visible: status === Image.Ready
+                        visible: !preview.hasContent && status === Image.Ready
                     }
                     Text {
                         anchors.centerIn: parent
-                        visible: appIcon.status !== Image.Ready
+                        visible: !preview.hasContent && appIcon.status !== Image.Ready
                         text: "󰖯"
                         font.pixelSize: 32
                         color: Theme.muted2
                     }
                 }
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: cell.modelData.appName || cell.modelData.class || "Window"
-                    color: Theme.text
-                    font.pixelSize: 11; font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
+                    spacing: 6
+
+                    Image {
+                        Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                        source: appIcon.source
+                        sourceSize.width: 16; sourceSize.height: 16
+                        visible: preview.hasContent && status === Image.Ready
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: cell.modelData.appName || cell.modelData.class || "Window"
+                        color: Theme.text
+                        font.pixelSize: 11; font.bold: true
+                        elide: Text.ElideRight
+                    }
                 }
                 Text {
                     Layout.fillWidth: true
@@ -154,7 +207,6 @@ QmModalBase {
                     text: cell.modelData.title ?? ""
                     color: Theme.muted1
                     font.pixelSize: 10
-                    horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                     maximumLineCount: 2
                     elide: Text.ElideRight
