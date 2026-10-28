@@ -11,6 +11,8 @@ CcBluetoothPanel 1.0 CcBluetoothPanel.qml
 CcBrightnessController 1.0 CcBrightnessController.qml
 CcLanguageController 1.0 CcLanguageController.qml
 CcLanguagePanel 1.0 CcLanguagePanel.qml
+CcNightLightController 1.0 CcNightLightController.qml
+CcNightLightPanel 1.0 CcNightLightPanel.qml
 CcPanelOverlay 1.0 CcPanelOverlay.qml
 CcPowerBar 1.0 CcPowerBar.qml
 CcPowerController 1.0 CcPowerController.qml

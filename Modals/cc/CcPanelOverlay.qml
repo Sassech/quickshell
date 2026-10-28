@@ -9,7 +9,7 @@ Item {
     id: root
 
     // Inputs desde ControlCenter
-    required property string activePanel          // "wifi"|"bluetooth"|"audio"|"power"|"battery"|"language"|"animations"|""
+    required property string activePanel          // "wifi"|"bluetooth"|"audio"|"power"|"battery"|"language"|"animations"|"nightlight"|""
 
     required property var    nmWifiDev
     required property bool   wifiRadioOn
@@ -66,6 +66,13 @@ Item {
     required property bool   animBusy
     required property string animError
 
+    required property bool   nightLightOn
+    required property bool   nightLightBusy
+    required property string nightLightError
+    required property int    nightLightTemperature
+    required property int    nightLightMinTemperature
+    required property int    nightLightMaxTemperature
+
     signal closePanel()
 
     // WiFi signals
@@ -114,6 +121,10 @@ Item {
 
     // Animation signals
     signal animSetPreset(string id)
+
+    // Night light signals
+    signal nightLightToggle()
+    signal nightLightSetTemperature(int k)
 
     // Visibilidad
     visible: root.activePanel !== ""
@@ -328,6 +339,24 @@ Item {
                     error:   root.animError
                     onCloseRequested:   root.closePanel()
                     onSetPreset: (id) => root.animSetPreset(id)
+                }
+            }
+        }
+
+        // Night Light Panel
+        Loader {
+            active: root.activePanel === "nightlight"
+            sourceComponent: Component {
+                CcNightLightPanel {
+                    on:             root.nightLightOn
+                    busy:           root.nightLightBusy
+                    error:          root.nightLightError
+                    temperature:    root.nightLightTemperature
+                    minTemperature: root.nightLightMinTemperature
+                    maxTemperature: root.nightLightMaxTemperature
+                    onCloseRequested: root.closePanel()
+                    onToggle:         root.nightLightToggle()
+                    onSetTemperature: (k) => root.nightLightSetTemperature(k)
                 }
             }
         }

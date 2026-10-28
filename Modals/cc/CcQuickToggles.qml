@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell.Services.UPower
 import "../../Components"
 
-// Controles rápidos (grid 2×4)
+// Controles rápidos (grid 2×4 + Night light a ancho completo)
 Column {
     id: root
     spacing: 0
@@ -33,6 +33,9 @@ Column {
     required property bool   gameModeOn
     required property bool   gameModeBusy
     required property string gameModeError
+    required property bool   nightLightOn
+    required property int    nightLightTemperature
+    required property string nightLightError
 
     // Power helpers (functions passed as property var)
     required property var    powerLabelFn
@@ -47,6 +50,7 @@ Column {
     signal openLanguage()
     signal openAnimations()
     signal toggleGameMode()
+    signal openNightLight()
 
     // Leading spacer + separator
     Item { width: parent.width; height: 10 }
@@ -196,5 +200,22 @@ Column {
             subtitleColor: root.gameModeError ? Theme.error : Theme.muted1
             onClicked: () => root.toggleGameMode()
         }
+    }
+
+    Item { width: parent.width; height: 6 }
+
+    // Odd card out, outside the Grid: a full-width item there would widen its whole column.
+    CcToggleCard {
+        width: parent.width; height: 52
+        active: root.nightLightOn || root.activePanel === "nightlight"
+        icon: "󰖔"
+        iconColor: root.nightLightOn ? Theme.accent : Theme.muted2
+        title: "Night light"
+        subtitle: {
+            if (root.nightLightError) return root.nightLightError
+            return (root.nightLightOn ? "On" : "Off") + " · " + root.nightLightTemperature + "K"
+        }
+        subtitleColor: root.nightLightError ? Theme.error : Theme.muted1
+        onClicked: () => root.openNightLight()
     }
 }

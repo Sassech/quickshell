@@ -26,7 +26,7 @@ PanelWindow {
     property var    _confirmCmd:   []
 
     property int    _btRev: 0
-    property string _activePanel: ""   // "wifi" | "bluetooth" | "audio" | "power" | "battery" | "language" | "animations" | ""
+    property string _activePanel: ""   // "wifi" | "bluetooth" | "audio" | "power" | "battery" | "language" | "animations" | "nightlight" | ""
     property bool   _audioShowSources: true
 
     // DECISIÓN: los controllers se instancian eager, NO dentro de un Loader (el trabajo pesado ya está gateado internamente; un Loader rompería
@@ -57,9 +57,8 @@ PanelWindow {
         script: "gamemode.sh"
     }
 
-    CcScriptToggleController {
+    CcNightLightController {
         id: nightLightCtrl
-        script: "nightlight.sh"
     }
 
     CcAudioController {
@@ -337,6 +336,9 @@ PanelWindow {
                     gameModeOn:           gameModeCtrl.on
                     gameModeBusy:         gameModeCtrl.busy
                     gameModeError:        gameModeCtrl.error
+                    nightLightOn:         nightLightCtrl.on
+                    nightLightTemperature: nightLightCtrl.temperature
+                    nightLightError:      nightLightCtrl.error
                     powerLabelFn:         root._powerLabel
                     powerIconFn:          root._powerIcon
                     fmtTimeFn:            root._fmtTime
@@ -370,6 +372,7 @@ PanelWindow {
                     }
                     onOpenAnimations: root._activePanel = "animations"
                     onToggleGameMode: gameModeCtrl.toggle()
+                    onOpenNightLight: root._activePanel = "nightlight"
                 }
 
                 Item { width: parent.width; height: 8 }
@@ -448,6 +451,13 @@ PanelWindow {
         animBusy:    animCtrl.busy
         animError:   animCtrl.error
 
+        nightLightOn:             nightLightCtrl.on
+        nightLightBusy:           nightLightCtrl.busy
+        nightLightError:          nightLightCtrl.error
+        nightLightTemperature:    nightLightCtrl.temperature
+        nightLightMinTemperature: nightLightCtrl.minTemperature
+        nightLightMaxTemperature: nightLightCtrl.maxTemperature
+
         onClosePanel: {
             if (root._activePanel === "bluetooth") {
                 if (root._btAdapter) {
@@ -513,6 +523,8 @@ PanelWindow {
             langCtrl.setLocale(value)
         }
         onAnimSetPreset: (id) => animCtrl.setPreset(id)
+        onNightLightToggle: nightLightCtrl.toggle()
+        onNightLightSetTemperature: (k) => nightLightCtrl.setTemperature(k)
     }
 
     Rectangle {

@@ -32,11 +32,18 @@ case "$*" in
     *stop*) rm -f "$UNIT_ACTIVE" ;;
 esac
 EOF
+# hyprctl reaches hyprsunset's IPC unless $IPC_FAIL=1.
+cat > "$BIN/hyprctl" <<'EOF2'
+#!/usr/bin/env bash
+echo "hyprctl $*" >> "$CALL_LOG"
+[[ "${IPC_FAIL:-0}" != 1 ]]
+EOF2
 chmod +x "$BIN"/*
 # Only the tools the script and these checks need, so a real /usr/bin/hyprsunset never leaks in.
 SYS="$WORK/sys"; mkdir -p "$SYS"
 for tool in bash cat mkdir dirname rm touch grep; do ln -s "$(command -v "$tool")" "$SYS/$tool"; done
-export PATH="$BIN:$SYS" CALL_LOG="$LOG" UNIT_ACTIVE="$ACTIVE" NIGHTLIGHT_STATE="$WORK/state/nightlight"
+export PATH="$BIN:$SYS" CALL_LOG="$LOG" UNIT_ACTIVE="$ACTIVE" NIGHTLIGHT_STATE="$WORK/state/nightlight" \
+    NIGHTLIGHT_TEMP_STATE="$WORK/state/nightlight-temperature"
 
 run() { : > "$LOG"; bash "$SCRIPT" "$@"; }
 saved() { [[ "$(cat "$NIGHTLIGHT_STATE" 2>/dev/null)" == "$1" ]]; }
@@ -76,6 +83,30 @@ err="$(RUN_FAIL=1 bash "$SCRIPT" on 2>&1)"; rc=$?
 check "when the unit cannot start, on exits 1" test "$rc" -eq 1
 check "when the unit cannot start, the error is shown" grep -q "transient service" <<< "$err"
 check "when the unit cannot start, the choice stays off" saved off
+
+echo "temperature"
+check "temperature defaults to 4000 K" test "$(bash "$SCRIPT" temperature)" = 4000
+run temperature 3200; rc=$?
+check "setting a temperature while off exits 0" test "$rc" -eq 0
+check "setting a temperature saves it" test "$(bash "$SCRIPT" temperature)" = 3200
+check "setting a temperature while off neither starts nor signals hyprsunset" bash -c '! grep -qE "^(systemd-run|hyprctl)" "$1"' _ "$LOG"
+run on
+check "on starts hyprsunset at the saved temperature" grep -q 'hyprsunset -t 3200' "$LOG"
+run temperature 5000
+check "setting a temperature while on applies it over IPC" grep -q '^hyprctl hyprsunset temperature 5000' "$LOG"
+check "setting a temperature over IPC does not restart the unit" bash -c '! grep -q "^systemd-run" "$1"' _ "$LOG"
+: > "$LOG"; IPC_FAIL=1 bash "$SCRIPT" temperature 4500
+check "without IPC, the unit restarts at the new temperature" grep -q 'hyprsunset -t 4500' "$LOG"
+check "without IPC, the night light stays on" test "$(bash "$SCRIPT" status)" = on
+bash "$SCRIPT" off
+for bad in 999 6501 abc 08; do
+    bash "$SCRIPT" temperature "$bad" 2>/dev/null; rc=$?
+    check "temperature '$bad' is rejected (exit 2)" test "$rc" -eq 2
+done
+check "a rejected temperature keeps the saved one" test "$(bash "$SCRIPT" temperature)" = 4500
+printf 'junk\n' > "$NIGHTLIGHT_TEMP_STATE"
+check "a garbage temperature file falls back to 4000 K" test "$(bash "$SCRIPT" temperature)" = 4000
+rm -f "$NIGHTLIGHT_TEMP_STATE"
 
 rm "$BIN/hyprsunset"
 err="$(bash "$SCRIPT" on 2>&1)"; rc=$?
