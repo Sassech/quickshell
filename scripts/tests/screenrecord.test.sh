@@ -233,6 +233,28 @@ check "the mic is not linked when not selected" bash -c '! grep -q "^pw-link 21 
 check "no mic state when only apps are recorded" test ! -e "$STATE.mic"
 run stop
 
+# ── robustness ───────────────────────────────────────────────────────────────
+reset; config '{"audio":"yes","codec":"h264"}'; run start region
+check "a wrongly shaped audio field keeps the other saved settings" logged '^wf-recorder -c h264_vaapi -d /dev/dri/renderD128 -r 60 -g .* -f .*\.mkv$'
+check "a wrongly shaped audio field records without audio" bash -c '! grep -q -e "--audio" -e "^pactl" "$1"' _ "$LOG"
+reset; config '{"audio":{"apps":"Brave","system":true}}'; graph ""; run start region
+check "a wrongly shaped apps field keeps the other audio sources" logged '^pw-link 11 51$'
+run stop
+reset; config '{"audio":{"apps":["Say \"hi\" \\ app","Brave"]}}'; graph ""; run start region
+check "app names with quotes or backslashes do not break the other apps" logged '^pw-link 31 51$'
+run stop
+
+# wf-recorder fails right away (e.g. no VAAPI): the virtual source must not be left behind.
+mv "$BIN/wf-recorder" "$BIN/wf-recorder.real"
+printf '#!/usr/bin/env bash\necho "wf-recorder $*" >> "$CALL_LOG"\nexit 1\n' > "$BIN/wf-recorder"; chmod +x "$BIN/wf-recorder"
+reset; config '{"audio":{"system":true}}'; graph ""; run start region
+check "a recorder that dies at once unloads the virtual source" logged '^pactl unload-module 42$'
+check "a recorder that dies at once leaves no audio state" bash -c 'for _ in $(seq 40); do [[ ! -e "$1" ]] && exit 0; sleep 0.05; done; exit 1' _ "$STATE.audio"
+echo 42 > "$STATE.audio"; : > "$LOG"; bash "$SCRIPT" start region
+check "a leftover virtual source is unloaded before loading a new one" bash -c '[[ "$(grep -n "^pactl" "$1" | head -1)" == *"unload-module 42"* ]]' _ "$LOG"
+mv "$BIN/wf-recorder.real" "$BIN/wf-recorder"
+reset
+
 echo 999999 > "$STATE"
 check "a stale state file (dead pid) reads as off" test "$(bash "$SCRIPT" status)" = off
 rm -f "$STATE"

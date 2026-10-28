@@ -43,16 +43,20 @@ read_settings() {
     local json
     json="$(jq -c 'if type == "object" then . else {} end' "$CONFIG" 2>/dev/null)" || json='{}'
     [[ -n "$json" ]] || json='{}'
-    jq -r '[
+    jq -r '((.audio | objects) // {}) as $audio | [
         (if .codec == "h264" then "h264" else "hevc" end),
         (if (.fps == 30 or .fps == 60 or .fps == 120) then .fps else 60 end | tostring),
         (if .cfr == false then "false" else "true" end),
         (if .container == "mp4" then "mp4" else "mkv" end),
         (if (.monitor | type) == "string" and .monitor != "" then .monitor else "focused" end),
-        (.audio.system == true | tostring),
-        (.audio.mic == true | tostring),
-        ([.audio.apps // [] | .[] | strings] | tojson)
+        ($audio.system == true | tostring),
+        ($audio.mic == true | tostring)
     ] | @tsv' <<< "$json"
+}
+
+# Saved app names as a compact JSON array (kept out of the @tsv line: it escapes backslashes).
+read_apps() {
+    jq -c '[(.audio | objects | .apps | arrays // [])[] | strings | select(. != "")]' "$CONFIG" 2>/dev/null || echo '[]'
 }
 
 # Links to create/remove so that qs-rec receives exactly the selected sources.
@@ -102,12 +106,15 @@ reconcile() {
 }
 
 # Background loop: keeps the links in step with the graph while the recorder runs.
+# If the recorder dies on its own (no stop), it removes the virtual source itself.
 route() {
-    local pid="$1"; shift
+    local pid="$1" module="$2"; shift 2
+    [[ "$(sed -n 1p "$AUDIO_STATE" 2>/dev/null)" == "$module" ]] && sed -i "2s/.*/$$/" "$AUDIO_STATE"
     while kill -0 "$pid" 2>/dev/null; do
         reconcile "$@"
         sleep "$INTERVAL"
     done
+    [[ "$(sed -n 1p "$AUDIO_STATE" 2>/dev/null)" == "$module" ]] && stop_audio
 }
 
 focused_output() {
@@ -129,7 +136,11 @@ start() {
         notify-send --urgency=normal -- "Screen recording" "wf-recorder is not installed"
         return 1
     fi
-    IFS=$'\t' read -r codec fps cfr container monitor system mic apps < <(read_settings)
+    # A recorder that died without stop leaves its virtual source behind.
+    [[ -f "$AUDIO_STATE" ]] && stop_audio
+    IFS=$'\t' read -r codec fps cfr container monitor system mic < <(read_settings)
+    apps="$(read_apps)"
+    [[ -n "$apps" ]] || apps='[]'
     case "$mode" in
         fullscreen|full)
             local output="" monitors
@@ -190,8 +201,9 @@ start() {
     pid=$!
     printf '%s\n%s\n%s\n' "$pid" "$file" "$record" > "$STATE"
     if [[ "$with_audio" == true ]]; then
-        setsid bash "${BASH_SOURCE[0]}" _route "$pid" "$system" "$mic" "$apps" >/dev/null 2>&1 < /dev/null &
-        printf '%s\n%s\n%s\t%s\t%s\n' "$module" "$!" "$system" "$mic" "$apps" > "$AUDIO_STATE"
+        # Written before the router starts so it can tell the state is its own; it fills in its pid.
+        printf '%s\n\n%s\t%s\t%s\n' "$module" "$system" "$mic" "$apps" > "$AUDIO_STATE"
+        setsid bash "${BASH_SOURCE[0]}" _route "$pid" "$module" "$system" "$mic" "$apps" >/dev/null 2>&1 < /dev/null &
     fi
 }
 
@@ -200,7 +212,7 @@ stop_audio() {
     [[ -f "$AUDIO_STATE" ]] || { rm -f "$MIC_STATE"; return 0; }
     module="$(sed -n 1p "$AUDIO_STATE")"
     router="$(sed -n 2p "$AUDIO_STATE")"
-    [[ "$router" =~ ^[0-9]+$ ]] && kill "$router" 2>/dev/null
+    [[ "$router" =~ ^[0-9]+$ && "$router" != "$$" ]] && kill "$router" 2>/dev/null
     [[ -n "$module" ]] && pactl unload-module "$module" >/dev/null 2>&1
     rm -f "$AUDIO_STATE" "$MIC_STATE"
 }
