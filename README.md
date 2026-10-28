@@ -79,3 +79,20 @@ Quickshell, Hyprland, hypridle, hyprsunset, cliphist+wl-clipboard, mpDris2 (MPRI
 Las métricas de sistema (CPU, RAM, disco, red, ventilador) se leen de forma
 nativa vía QML `FileView` sobre `/proc` y `/sys` — ya no dependen de `dgop`
 ni de un backend Python.
+
+## Desarrollo
+
+Las herramientas QML vienen en `qt6-qtdeclarative-devel` y en Fedora **no están en el `PATH`**:
+
+| Herramienta | Ruta | Uso |
+|---|---|---|
+| `qmllint` | `/usr/lib64/qt6/bin/qmllint` | `bash scripts/qmllint.sh <archivos.qml>` (agrega el import path de `qs:`; no llamar a `qmllint` directo) |
+| `qmltestrunner` | `/usr/lib64/qt6/bin/qmltestrunner` | `bash scripts/tests/qml.test.sh` (corre todos los `scripts/tests/tst_*.qml`, con `QT_QPA_PLATFORM=offscreen`) |
+
+Ambos wrappers aceptan otra ruta con `QMLLINT=…` / `QMLTESTRUNNER=…`. La lógica que se quiere testear con
+`qmltestrunner` va en librerías JS sin tipos de Quickshell (p. ej. `Components/audio-devices.js`), porque
+los módulos de Quickshell no cargan fuera del runtime. Los tests de scripts son `bash scripts/tests/<nombre>.test.sh`.
+
+Para probar un controller real contra el sistema, un test puede levantar una config de Quickshell descartable
+(`qs -p <dir>`) que importe `file://<repo>/Modals/cc`; así lo hace `scripts/tests/audio-mixer.test.sh` con
+PipeWire (se saltea si no hay sesión de audio). En esas configs usar `console.warn`: `console.log` no sale en el log.
