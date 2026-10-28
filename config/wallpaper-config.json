@@ -1,0 +1,15 @@
+{
+    "folder": "~/Imágenes",
+    "folders": [
+        "~/Imágenes",
+        "/home/sassech/Imágenes/k-On Wallpaper",
+        "/home/sassech/Imágenes/Screenshots",
+        "/home/sassech/Imágenes/gifs"
+    ],
+    "folderLabels": {
+        "~/Imágenes": "Imágenes",
+        "/home/sassech/Imágenes/k-On Wallpaper": "k-On Wallpaper",
+        "/home/sassech/Imágenes/Screenshots": "Screenshots",
+        "/home/sassech/Imágenes/gifs": "gifs"
+    }
+}

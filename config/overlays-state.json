@@ -1,0 +1,67 @@
+{
+    "overlays": [
+        {
+            "id": "watermark",
+            "enabled": true,
+            "onTop": true,
+            "topOffset": 0,
+            "bottomOffset": 32,
+            "leftOffset": 0,
+            "rightOffset": 0
+        },
+        {
+            "id": "preview",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 812,
+            "leftOffset": 0,
+            "rightOffset": 0
+        },
+        {
+            "id": "musicPlayer",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 927,
+            "leftOffset": 0,
+            "rightOffset": 805
+        },
+        {
+            "id": "energy",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 789,
+            "leftOffset": 0,
+            "rightOffset": 1316
+        },
+        {
+            "id": "climate",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 33,
+            "leftOffset": 0,
+            "rightOffset": 1141
+        },
+        {
+            "id": "clock",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 753,
+            "leftOffset": 0,
+            "rightOffset": 476
+        },
+        {
+            "id": "sysstats",
+            "enabled": false,
+            "onTop": false,
+            "topOffset": 0,
+            "bottomOffset": 102,
+            "leftOffset": 0,
+            "rightOffset": 401
+        }
+    ]
+}

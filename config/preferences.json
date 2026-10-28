@@ -1,0 +1,12 @@
+{
+  "wallpaper": {
+    "folder": "~/Imágenes"
+  },
+  "weather": {
+    "lat": 0,
+    "lon": 0,
+    "auto": true,
+    "cityName": "",
+    "countryName": ""
+  }
+}
