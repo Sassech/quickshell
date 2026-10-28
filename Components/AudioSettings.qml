@@ -20,6 +20,12 @@ Singleton {
     function portsAvailable(dev) { return AudioDevices.portsAvailable(dev) }
     function nextOutput(outputs, current, usableNames) { return AudioDevices.nextOutput(outputs, current, usableNames) }
 
+    // Per-app mixer (props = a stream PwNode's properties).
+    function isPlaybackStream(props) { return AudioDevices.isPlaybackStream(props) }
+    function appName(props, nodeName) { return AudioDevices.appName(props, nodeName) }
+    function appDetail(props) { return AudioDevices.appDetail(props) }
+    function appIconName(props) { return AudioDevices.appIconName(props) }
+
     function setBoost(on) {
         root.boost = on
         file.setText(JSON.stringify({ boost: on }))

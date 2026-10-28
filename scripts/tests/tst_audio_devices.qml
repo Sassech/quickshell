@@ -2,8 +2,8 @@ import QtQuick
 import QtTest
 import "../../Components/audio-devices.js" as AudioDevices
 
-// Pure audio-device helpers behind the volume OSD, the Control Center audio list and the
-// SUPER+ALT+A output cycle. Run: bash scripts/tests/qml.test.sh
+// Pure audio-device helpers behind the volume OSD, the Control Center audio list, the
+// per-app mixer and the SUPER+ALT+A output cycle. Run: bash scripts/tests/qml.test.sh
 TestCase {
     name: "AudioDevices"
 
@@ -79,5 +79,50 @@ TestCase {
     function test_next_is_null_with_fewer_than_two_usable_outputs() {
         compare(AudioDevices.nextOutput([emptyHdmi, speaker], speaker, [speaker.name]), null)
         compare(AudioDevices.nextOutput([], null, []), null)
+    }
+
+    // Per-app mixer. Property maps copied from real PipeWire streams (mpd, cava, pw-play).
+    readonly property var mpd: ({
+        "media.class": "Stream/Output/Audio", "application.name": "Music Player Daemon",
+        "application.icon-name": "mpd", "media.artist": "BAND-MAID", "media.title": "Black Hole",
+        "media.name": "BAND-MAID - Black Hole" })
+    readonly property var cava: ({
+        "media.class": "Stream/Input/Audio", "application.name": "cava",
+        "application.process.binary": "cava", "media.name": "audio for cava" })
+    readonly property var pwPlay: ({
+        "media.class": "Stream/Output/Audio", "application.name": "pw-play",
+        "media.name": "/home/user/Music/song.wav" })
+
+    function test_only_playback_streams_are_apps() {
+        verify(AudioDevices.isPlaybackStream(mpd))
+        verify(AudioDevices.isPlaybackStream(pwPlay))
+        verify(!AudioDevices.isPlaybackStream(cava))
+        verify(!AudioDevices.isPlaybackStream({}))
+        verify(!AudioDevices.isPlaybackStream(undefined))
+    }
+
+    function test_app_name_prefers_application_name() {
+        compare(AudioDevices.appName(mpd, "mpd.PipeWire Sound Server"), "Music Player Daemon")
+        compare(AudioDevices.appName({ "application.process.binary": "brave" }, "node"), "brave")
+        compare(AudioDevices.appName({}, "Brave"), "Brave")
+        compare(AudioDevices.appName(undefined, ""), "Unknown app")
+    }
+
+    function test_app_detail_is_what_is_playing() {
+        compare(AudioDevices.appDetail(mpd), "BAND-MAID — Black Hole")
+        compare(AudioDevices.appDetail({ "media.title": "Lo-fi beats" }), "Lo-fi beats")
+        compare(AudioDevices.appDetail({ "application.name": "Brave", "media.name": "YouTube" }), "YouTube")
+        compare(AudioDevices.appDetail(pwPlay), "song.wav")
+        compare(AudioDevices.appDetail({ "application.name": "Firefox", "media.name": "Firefox" }), "")
+        compare(AudioDevices.appDetail({ "media.name": "Playback" }), "")
+        compare(AudioDevices.appDetail(undefined), "")
+    }
+
+    function test_app_icon_name() {
+        compare(AudioDevices.appIconName(mpd), "mpd")
+        compare(AudioDevices.appIconName({ "application.process.binary": "spotify" }), "spotify")
+        compare(AudioDevices.appIconName({ "application.name": "Spotify" }), "spotify")
+        compare(AudioDevices.appIconName({ "application.name": "Google Chrome" }), "google-chrome")
+        compare(AudioDevices.appIconName({}), "")
     }
 }

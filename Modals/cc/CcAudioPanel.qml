@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "../../Components"
 
 Rectangle {
@@ -20,10 +21,13 @@ Rectangle {
 
     required property var audioSinks
     required property var audioSources
+    required property var appStreams       // PwNodes de streams de reproducción (CcAudioController)
 
     signal closeRequested()
     signal setDefaultSink(var entry)
     signal setDefaultSource(var entry)
+    signal setAppVolume(var node, real v)
+    signal toggleAppMute(var node)
 
     Column {
         id: audioDevCol
@@ -198,6 +202,92 @@ Rectangle {
                 text: "No hay entradas disponibles"
                 font.pixelSize: 10; color: Theme.muted2
             }
+        }
+
+        Text {
+            text: "Aplicaciones"
+            font.pixelSize: 10; font.weight: Font.DemiBold; color: Theme.muted1
+        }
+
+        // Mezclador por app: hasta 4 filas a la vista, el resto con scroll.
+        ListView {
+            id: appList
+            readonly property int rowHeight: 62
+            width: parent.width
+            height: Math.min(count, 4) * (rowHeight + spacing) - (count > 0 ? spacing : 0)
+            visible: count > 0
+            spacing: 4
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.appStreams
+
+            delegate: Rectangle {
+                id: appRow
+                required property var modelData
+                readonly property var props: modelData.properties ?? ({})
+                readonly property real volume: modelData.audio?.volume ?? 0
+                readonly property bool muted: modelData.audio?.muted ?? false
+                readonly property string iconSource: {
+                    const name = AudioSettings.appIconName(appRow.props)
+                    return name ? Quickshell.iconPath(name, true) : ""
+                }
+                width: appList.width; height: appList.rowHeight; radius: 8
+                color: Theme.surface3
+
+                RowLayout {
+                    id: appHeader
+                    anchors { left: parent.left; right: parent.right; top: parent.top
+                              leftMargin: 10; rightMargin: 10; topMargin: 7 }
+                    spacing: 6
+                    Item {
+                        Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                        Image {
+                            id: appIcon
+                            anchors.fill: parent
+                            source: appRow.iconSource
+                            sourceSize.width: 16; sourceSize.height: 16
+                            visible: status === Image.Ready
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: appIcon.status !== Image.Ready
+                            text: "󰎆"; font.pixelSize: 12; color: Theme.muted2
+                        }
+                    }
+                    Text {
+                        text: AudioSettings.appName(appRow.props, appRow.modelData.name)
+                        font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.text
+                        elide: Text.ElideRight
+                        Layout.maximumWidth: appHeader.width * 0.5
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: AudioSettings.appDetail(appRow.props)
+                        font.pixelSize: 9; color: Theme.muted2
+                        elide: Text.ElideRight
+                    }
+                }
+
+                CcSlider {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                              leftMargin: 6; rightMargin: 10; bottomMargin: 0 }
+                    value:      appRow.volume
+                    maxValue:   AudioSettings.maxVolume
+                    icon:       IconHelpers.volIcon(appRow.volume, appRow.muted)
+                    iconColor:  appRow.muted ? Theme.muted2 : Theme.accent
+                    iconButton: true
+                    muted:      appRow.muted
+                    label:      appRow.muted ? "Muted" : Math.round(appRow.volume * 100) + "%"
+                    onSetValue:    v => root.setAppVolume(appRow.modelData, v)
+                    onIconClicked: root.toggleAppMute(appRow.modelData)
+                }
+            }
+        }
+
+        Text {
+            visible: root.appStreams.length === 0
+            text: "Ninguna app está reproduciendo audio"
+            font.pixelSize: 10; color: Theme.muted2
         }
     }
 }

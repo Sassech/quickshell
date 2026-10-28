@@ -44,6 +44,7 @@ Shell para compositor Wayland Quickshell con entorno de escritorio estilo Hyprla
 - **Presets de animación de Hyprland**: Default, Popin Soft (end4), macOS, Fast y Disabled, elegibles en Centro de Control → Animations o con `scripts/animations.sh set <id>`; la elección se guarda en `config/animation-preset` y `~/.config/hypr/config/animations.lua` la carga al iniciar
 - **Modo juego/batería**: tarjeta "Game mode" en el Centro de Control (o `scripts/gamemode.sh toggle`) que quita gaps, rounding, sombras, blur y animaciones, y al apagarlo restaura los valores anteriores y el preset de animación
 - **Luz nocturna**: tocar el icono del slider de brillo en el Centro de Control (o `scripts/nightlight.sh toggle`) calienta la pantalla con hyprsunset; la elección se guarda en `config/nightlight` y se restaura al iniciar Quickshell. La tarjeta *Night light* abre un panel para encenderla y regular la temperatura (2500–6000 K, presets Warm/Medium/Soft); el valor se guarda en `config/nightlight-temperature` (por defecto 4000 K) y se aplica en vivo (`scripts/nightlight.sh temperature [K]`)
+- **Mezclador por app**: Centro de Control → Audio → *Aplicaciones* lista cada app que reproduce audio (nombre, lo que suena e ícono) con su volumen y mute, nativo vía PipeWire (sin pavucontrol); respeta el tope de 100%/150% del boost
 - **Portapapeles**: Historial con cliphist
 - **Clima**: Integración con Open-Meteo API
 - **Calendario**: Vista de fecha

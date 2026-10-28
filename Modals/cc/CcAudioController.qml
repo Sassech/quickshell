@@ -30,6 +30,21 @@ QtObject {
     property real micVolume:    root._activeSource?.audio?.volume ?? 0.75
     property bool micMuted:     root._activeSource?.audio?.muted  ?? false
 
+    // Mezclador por app: streams de reproducción. Solo se trackean con el panel de audio abierto
+    // (properties y volumen de un PwNode quedan vacíos hasta que un PwObjectTracker lo enlaza).
+    property var _streamNodes: (root.panelVisible && root.panelActive)
+        ? Pipewire.nodes.values.filter(n => n && n.isStream) : []
+    property var _streamTracker: PwObjectTracker { objects: root._streamNodes }
+    property var appStreams: root._streamNodes.filter(n => n.ready && n.audio && AudioSettings.isPlaybackStream(n.properties))
+
+    function setAppVolume(node, v) {
+        if (node?.audio) node.audio.volume = Math.max(0, Math.min(AudioSettings.maxVolume, v))
+    }
+
+    function toggleAppMute(node) {
+        if (node?.audio) node.audio.muted = !node.audio.muted
+    }
+
     // Sincronizar tracking cuando Pipewire avisa de un cambio real
     property var _pwConnections: Connections {
         target: Pipewire

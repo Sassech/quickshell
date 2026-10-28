@@ -40,3 +40,35 @@ function nextOutput(outputs, current, usableNames) {
     return usable[(cur + 1) % usable.length]
 }
 
+// ── Per-app mixer ─────────────────────────────────────────────────────────────
+// `props` is a stream PwNode's `properties` map (filled once the node is tracked).
+
+// Apps playing audio; capture streams (cava, recorders) are Stream/Input/Audio.
+function isPlaybackStream(props) {
+    return props?.["media.class"] === "Stream/Output/Audio"
+}
+
+function appName(props, nodeName) {
+    return props?.["application.name"] || props?.["application.process.binary"] || nodeName || "Unknown app"
+}
+
+// Placeholder media names some clients send instead of what is playing.
+const GENERIC_MEDIA_NAMES = ["playback", "playback stream", "audio stream", "audiostream", "output"]
+
+// What the app is playing: "Artist — Title", the title, or the media name (a file path
+// becomes its file name). Empty when it would only repeat the app name or a placeholder.
+function appDetail(props) {
+    const title = props?.["media.title"] ?? ""
+    const artist = props?.["media.artist"] ?? ""
+    if (title) return artist ? artist + " — " + title : title
+    let media = String(props?.["media.name"] ?? "")
+    if (media.startsWith("/")) media = media.slice(media.lastIndexOf("/") + 1)
+    if (!media || media === props?.["application.name"] || GENERIC_MEDIA_NAMES.includes(media.toLowerCase())) return ""
+    return media
+}
+
+// Icon theme name; last resort is the app name as an icon id (Spotify sends nothing else).
+function appIconName(props) {
+    return props?.["application.icon-name"] || props?.["application.process.binary"]
+        || String(props?.["application.name"] ?? "").trim().toLowerCase().replace(/\s+/g, "-")
+}

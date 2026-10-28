@@ -39,6 +39,7 @@ Item {
 
     required property var audioSinks
     required property var audioSources
+    required property var audioAppStreams
 
     required property var    fanProfiles
     required property string fanProfile
@@ -109,6 +110,8 @@ Item {
     // Audio signals
     signal audioSetDefaultSink(var entry)
     signal audioSetDefaultSource(var entry)
+    signal audioSetAppVolume(var node, real v)
+    signal audioToggleAppMute(var node)
 
     // Power signals
     signal powerSetProfile(var profile)
@@ -268,9 +271,12 @@ Item {
                 CcAudioPanel {
                     audioSinks:   root.audioSinks
                     audioSources: root.audioSources
+                    appStreams:   root.audioAppStreams
                     onCloseRequested:          root.closePanel()
                     onSetDefaultSink: (e)   => root.audioSetDefaultSink(e)
                     onSetDefaultSource: (e) => root.audioSetDefaultSource(e)
+                    onSetAppVolume: (n, v)  => root.audioSetAppVolume(n, v)
+                    onToggleAppMute: (n)    => root.audioToggleAppMute(n)
                 }
             }
         }

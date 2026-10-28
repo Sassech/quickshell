@@ -424,6 +424,7 @@ PanelWindow {
 
         audioSinks:   root.audioSinks
         audioSources: root.audioSources
+        audioAppStreams: audioCtrl.appStreams
 
         fanProfiles: root._fanProfiles
         fanProfile:  SysData.fanProfile
@@ -506,6 +507,8 @@ PanelWindow {
 
         onAudioSetDefaultSink: (e)  => root.setDefaultSink(e)
         onAudioSetDefaultSource: (e) => root.setDefaultSource(e)
+        onAudioSetAppVolume: (n, v) => audioCtrl.setAppVolume(n, v)
+        onAudioToggleAppMute: (n)   => audioCtrl.toggleAppMute(n)
 
         onPowerSetProfile: (p) => root.setPower(p)
 
