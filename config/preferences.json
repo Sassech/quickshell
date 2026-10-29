@@ -1,12 +1,12 @@
 {
   "wallpaper": {
-    "folder": "~/Imágenes"
+    "folder": "~/Pictures/Wallpapers"
   },
   "weather": {
-    "lat": 0,
-    "lon": 0,
-    "auto": true,
-    "cityName": "",
-    "countryName": ""
+    "lat": 19.04778,
+    "lon": -98.20723,
+    "auto": false,
+    "cityName": "Puebla de Zaragoza",
+    "countryName": "México"
   }
 }
