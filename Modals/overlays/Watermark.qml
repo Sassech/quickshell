@@ -47,7 +47,7 @@ OverlayWindow {
             anchors.verticalCenter: parent.verticalCenter
 
             Text {
-                text: "Activar Windows"
+                text: "Activar Linux"
                 width: parent.width
                 elide: Text.ElideRight
                 color: "white"
@@ -59,7 +59,7 @@ OverlayWindow {
             }
 
             Text {
-                text: "Ve a Configuración para activar Windows."
+                text: "Ve a Configuración para activar Linux."
                 width: parent.width
                 wrapMode: Text.WordWrap
                 color: "white"
