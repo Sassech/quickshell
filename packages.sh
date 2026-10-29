@@ -102,6 +102,7 @@ declare -A MAPPED_PKGS=(
   ["bluetoothctl"]="bluez"       # Quickshell.Bluetooth native QML
   ["wl-copy"]="wl-clipboard"     # clipboard (wl-copy / wl-paste)
   ["cliphist"]="cliphist"        # clipboard history
+  ["wl-clip-persist"]="wl-clip-persist" # keep clipboard after source app closes (COPR sassech/packages)
   ["magick"]="ImageMagick"       # image processing (v7)
   ["lspci"]="pciutils"           # gpu-detail.sh
   ["notify-send"]="libnotify"    # screenshot.sh notifications
