@@ -20,3 +20,4 @@ TrayIcon 1.0 TrayIcon.qml
 
 
 ControlCenterButton 1.0 ControlCenterButton.qml
+DndButton 1.0 DndButton.qml

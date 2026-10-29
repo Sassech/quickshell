@@ -109,6 +109,7 @@ PanelWindow {
             }
             BarIsland {
                 BatteryWidget {}
+                DndButton {}
                 ControlCenterButton {
                     onClicked: root.controlCenterClicked(root.screen)
                 }
