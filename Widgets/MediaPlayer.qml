@@ -117,7 +117,7 @@ Row {
     // Contenedor de texto con scroll
     Item {
         id: textContainer
-        width: 120
+        width: 200
         height: 20
         clip: true
 

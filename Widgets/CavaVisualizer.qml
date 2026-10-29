@@ -6,7 +6,7 @@ import "../Components"
 
 Rectangle {
     id: root
-    width: 30
+    width: 45
     height: 20
     color: "transparent"
     radius: 4
