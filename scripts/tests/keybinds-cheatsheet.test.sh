@@ -44,6 +44,13 @@ check "an undescribed bind falls back to dispatcher and arg under Other" bash -c
 check "a description without a group goes under Other" bash -c 'grep -A3 "^## Other" <<<"$1" | grep -q "No group here"' _ "$out"
 check "groups keep their first-seen order" bash -c 'grep "^## " <<<"$1" | tr "\n" " " | grep -q "^## Apps ## Focus ## Session ## Capture ## Window ## Other"' _ "$out"
 
+json="$(bash "$SCRIPT" --json --from "$WORK/binds.json")"; rc=$?
+check "--json exits 0" test "$rc" -eq 0
+check "--json emits groups in first-seen order with Other last" bash -c '[[ "$(jq -c "[.[].group]" <<<"$1")" == "[\"Apps\",\"Focus\",\"Session\",\"Capture\",\"Window\",\"Other\"]" ]]' _ "$json"
+check "--json joins shared keys and strips the group prefix" bash -c '[[ "$(jq -c ".[1].binds" <<<"$1")" == "[{\"keys\":\"SUPER + left / SUPER + H\",\"action\":\"Left\"}]" ]]' _ "$json"
+check "--json keeps the dispatcher fallback under Other" bash -c 'jq -e ".[-1].binds | any(.keys == \"SUPER + B\" and .action == \"exec brave-browser\")" <<<"$1" >/dev/null' _ "$json"
+check "text output stays the default without --json" has "## Apps"
+
 printf 'not json' > "$WORK/bad.json"
 bash "$SCRIPT" --from "$WORK/bad.json" >/dev/null 2>&1; rc=$?
 check "invalid input exits non-zero" test "$rc" -ne 0
