@@ -50,10 +50,6 @@ PanelWindow {
                     }
                 }
             }
-            BarIsland {
-                padding: Theme.spacing
-                MediaPlayer {}
-            }
         }
         
         BarIsland {

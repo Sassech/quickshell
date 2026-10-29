@@ -34,14 +34,6 @@ PanelWindow {
 
         Item { Layout.fillWidth: true }
 
-        Row {
-            Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-            spacing: 8
-
-        }
-
-        Item { Layout.fillWidth: true }
-
         BarIsland {
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
 
@@ -50,6 +42,13 @@ PanelWindow {
             BluetoothWidget {}
             LanguageWidget {}
         }
+    }
+
+    // Outside the RowLayout so it stays centered regardless of side island widths.
+    BarIsland {
+        anchors.centerIn: parent
+        padding: Theme.spacing
+        MediaPlayer {}
     }
 }
 
