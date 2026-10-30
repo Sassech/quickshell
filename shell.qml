@@ -20,7 +20,7 @@ ShellRoot {
     // Solo stage 2 depende de stage 1 (necesita SysData._hwmonCpu). Sin gate global:
     // cada poller de SysData arranca por dato propio (ver odd/tasks/discovery-independiente.md).
 
-    // Stage 1 — hwmon names → SysData._hwmonAwcc/_hwmonCpu/_hwmonNvme
+    // Stage 1 — hwmon names → SysData._hwmonAwcc/_hwmonCpu
     Process {
         id: hwmonDiscovery
         running: true
@@ -54,7 +54,20 @@ ShellRoot {
         running: true
         command: ["sh", "-c", "df --output=source / | tail -1 | sed -E 's|^/dev/||' | sed -E 's/p[0-9]+$//; t; s/[0-9]+$//'"]
         stdout: StdioCollector {
-            onStreamFinished: SysData._rootDevice = text.trim()
+            onStreamFinished: {
+                SysData._rootDevice = text.trim()
+                if (SysData._rootDevice) rootDiskDiscovery.running = true
+            }
+        }
+    }
+
+    // Stage 3b — model/firmware/temp sensor of the root disk → SysData.parseDiskDiscovery (Hw.parseDisk).
+    // Line: "<dev>|<model>|<firmware_rev or rev>|<temp1_input under device/hwmon* or device/hwmon/hwmon*>".
+    Process {
+        id: rootDiskDiscovery
+        command: ["sh", "-c", "d=/sys/block/$1/device; f=$(cat \"$d/firmware_rev\" 2>/dev/null || cat \"$d/rev\" 2>/dev/null); t=''; for h in \"$d\"/hwmon*/ \"$d\"/hwmon/hwmon*/; do [ -r \"${h}temp1_input\" ] && t=\"${h}temp1_input\" && break; done; printf '%s|%s|%s|%s\\n' \"$1\" \"$(cat \"$d/model\" 2>/dev/null)\" \"$f\" \"$t\"", "sh", SysData._rootDevice]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.parseDiskDiscovery(text)
         }
     }
 

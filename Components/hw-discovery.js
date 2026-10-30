@@ -75,3 +75,17 @@ function pickGpu(text) {
     }
     return best ? { path: best.path, backend: best.backend } : { path: "", backend: "" }
 }
+
+// Disk discovery: line "<block dev>|<model>|<firmware>|<temp1_input path>" for the device holding /.
+// NVMe reads device/firmware_rev and its hwmon; SATA reads device/rev and drivetemp (when loaded).
+function parseDisk(text) {
+    const f = String(text ?? "").trim().split("|")
+    if (f.length < 4 || !f[0]) return { model: "", firmware: "", tempPath: "" }
+    const model = f[1].trim()
+    const firmware = f[2].trim()
+    return {
+        model: model || (f[0].startsWith("nvme") ? "NVMe SSD" : "Disk"),
+        firmware: firmware || "N/A",
+        tempPath: f[3].trim()
+    }
+}

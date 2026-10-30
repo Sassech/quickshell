@@ -121,7 +121,7 @@ QtObject {
     // Discovery cache (set once at startup by shell.qml)
     property string _hwmonAwcc:     ""   // awcc/alienware_wmi path
     property string _hwmonCpu:      ""   // coretemp or k10temp path
-    property string _hwmonNvme:     ""   // nvme hwmon path
+    property string _diskTempPath:  ""   // temp1_input of the root disk (nvme hwmon or drivetemp)
     property string _gpuCardPath:   ""   // /sys/class/drm/cardX/ path of the card with metrics
     property string _gpuBackend:    ""   // "smi" (nvidia driver), "sysfs" (gpu_busy_percent) or ""
     property string _gpuPowerPath:  ""   // hwmon power1_average/power1_input path (µW)
@@ -186,9 +186,9 @@ QtObject {
     property var    cpuCoreTemps:   []
 
     // Extended disk detail
-    property string diskNvmeModel:  ""
-    property string diskNvmeFw:     ""
-    property int    diskNvmeTemp:   0
+    property string diskModel:      ""
+    property string diskFirmware:   ""
+    property int    diskTemp:       0
     property real   diskReadMbs:    0.0
     property real   diskWriteMbs:   0.0
     property int    homeUsedGb:     0
@@ -216,7 +216,6 @@ QtObject {
             case "alienware_wmi": data._hwmonAwcc = path; break
             case "coretemp":
             case "k10temp":       data._hwmonCpu  = path; break
-            case "nvme":          data._hwmonNvme = path; break
             }
         }
     }
@@ -362,32 +361,19 @@ QtObject {
         }
     }
 
-    // NVMe model/fw/temp.
-    property FileView _nvmeModelFile: FileView {
-        id: nvmeModelFile
-        path: "/sys/class/nvme/nvme0/model"
-        onLoaded: {
-            const m = text().trim()
-            data.diskNvmeModel = m.length > 0 ? m : "NVMe SSD"
-        }
-        onLoadFailed: data.diskNvmeModel = "NVMe SSD"
+    // Model/firmware/temperature of the disk holding / (NVMe or SATA), from root disk discovery.
+    function parseDiskDiscovery(text) {
+        const d = Hw.parseDisk(text)
+        data.diskModel = d.model
+        data.diskFirmware = d.firmware
+        data._diskTempPath = d.tempPath
     }
 
-    property FileView _nvmeFwFile: FileView {
-        id: nvmeFwFile
-        path: "/sys/class/nvme/nvme0/firmware_rev"
-        onLoaded: {
-            const fw = text().trim().replace(/\s+/g, "")
-            data.diskNvmeFw = fw.length > 0 ? fw : "N/A"
-        }
-        onLoadFailed: data.diskNvmeFw = "N/A"
-    }
-
-    property FileView _nvmeTempFile: FileView {
-        id: nvmeTempFile
-        // Gated on discovery: empty path until _hwmonNvme is resolved.
-        path: data._hwmonNvme ? (data._hwmonNvme + "temp1_input") : ""
-        onLoaded: data.diskNvmeTemp = Math.round((parseInt(text().trim()) || 0) / 1000)
+    property FileView _diskTempFile: FileView {
+        id: diskTempFile
+        // Gated on discovery: empty path until the root disk's sensor is resolved.
+        path: data._diskTempPath
+        onLoaded: data.diskTemp = Math.round((parseInt(text().trim()) || 0) / 1000)
     }
 
     // Arranque: one-shots de paths estáticos + discovery de freq (sin gate global;
@@ -396,8 +382,6 @@ QtObject {
         cpuMaxFreqFile.reload()
         cpuGovFile.reload()
         cpuEppFile.reload()
-        nvmeModelFile.reload()
-        nvmeFwFile.reload()
         if (!cpuFreqDiscoveryProc.running) cpuFreqDiscoveryProc.running = true
     }
 
@@ -787,7 +771,7 @@ QtObject {
     // de sensores lentos para paint instantáneo; el steady state sigue el
     // cadence de cada timer (4–5s). Sin asignaciones — solo reloads.
     function refreshSysStatsDetail() {
-        nvmeTempFile.reload()
+        diskTempFile.reload()
         platformProfileFile.reload()
         data._reloadCoreTemps()
     }

@@ -128,6 +128,24 @@ TestCase {
         compare(Hw.pickGpu(""), { path: "", backend: "" })
     }
 
+    // Disk discovery line: "<block dev>|<model>|<firmware>|<temp1_input path>" of the device holding /.
+    function test_disk_nvme_root() {
+        compare(Hw.parseDisk("nvme0n1|OM3PDP3-AD NVMe KDI 512GB               |10100002|/sys/block/nvme0n1/device/hwmon2/temp1_input\n"),
+                { model: "OM3PDP3-AD NVMe KDI 512GB", firmware: "10100002",
+                  tempPath: "/sys/block/nvme0n1/device/hwmon2/temp1_input" })
+    }
+
+    function test_disk_sata_without_drivetemp() {
+        compare(Hw.parseDisk("sda|545050A7E680    |1.02|\n"),
+                { model: "545050A7E680", firmware: "1.02", tempPath: "" })
+    }
+
+    function test_disk_unknown_attributes_fall_back() {
+        compare(Hw.parseDisk("nvme1n1|||\n"), { model: "NVMe SSD", firmware: "N/A", tempPath: "" })
+        compare(Hw.parseDisk("mmcblk0|||\n"), { model: "Disk", firmware: "N/A", tempPath: "" })
+        compare(Hw.parseDisk(""), { model: "", firmware: "", tempPath: "" })
+    }
+
     function test_cpu_model_empty_input() {
         compare(Hw.cleanCpuModel(""), "")
         compare(Hw.cleanCpuModel(undefined), "")
