@@ -58,3 +58,20 @@ function pickFanSource(text) {
 function fanPercent(rpm, max) {
     return max > 0 ? Math.round(rpm * 100 / max) : -1
 }
+
+// GPU discovery: lines "<card dir>|<vendor>|<driver>|<boot_vga>|<gpu_busy_percent>" (1 = present).
+// The proprietary nvidia driver is read through nvidia-smi ("smi"); otherwise only cards that
+// expose gpu_busy_percent (amdgpu) have metrics ("sysfs"). nouveau and i915 expose none, so no
+// card is chosen rather than showing invented values. The discrete card (boot_vga 0) wins.
+function pickGpu(text) {
+    let best = null
+    for (const line of String(text ?? "").split("\n")) {
+        const f = line.trim().split("|")
+        if (f.length < 5) continue
+        const backend = f[2] === "nvidia" ? "smi" : f[4] === "1" ? "sysfs" : ""
+        if (!backend) continue
+        const rank = (backend === "smi" ? 0 : 2) + (f[3] === "1" ? 1 : 0)
+        if (!best || rank < best.rank) best = { rank: rank, path: f[0], backend: backend }
+    }
+    return best ? { path: best.path, backend: best.backend } : { path: "", backend: "" }
+}

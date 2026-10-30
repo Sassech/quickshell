@@ -90,22 +90,25 @@ ShellRoot {
         }
     }
 
-    // Stage 5 — GPU card path → SysData._gpuCardPath
+    // Stage 5 — GPU card by vendor + bound driver → SysData.parseGpuDiscovery (Hw.pickGpu).
+    // Line per card: "<dir>|<vendor>|<driver>|<boot_vga>|<1 if gpu_busy_percent>".
     Process {
         id: gpuCardDiscovery
         running: true
-        command: ["sh", "-c", "for d in /sys/class/drm/card*/; do case \"$d\" in *-*) continue;; esac; [ -r \"${d}device/vendor\" ] && echo \"$d\" && break; done"]
+        command: ["sh", "-c", "for d in /sys/class/drm/card*/; do case \"$d\" in *-*) continue;; esac; [ -r \"${d}device/vendor\" ] || continue; drv=''; [ -e \"${d}device/driver\" ] && drv=$(basename \"$(readlink -f \"${d}device/driver\")\"); b=0; [ -r \"${d}device/gpu_busy_percent\" ] && b=1; printf '%s|%s|%s|%s|%s\\n' \"$d\" \"$(cat \"${d}device/vendor\")\" \"$drv\" \"$(cat \"${d}device/boot_vga\" 2>/dev/null)\" \"$b\"; done"]
         stdout: StdioCollector {
-            onStreamFinished: SysData._gpuCardPath = text.trim()
+            onStreamFinished: {
+                SysData.parseGpuDiscovery(text)
+                if (SysData._gpuCardPath) gpuPowerDiscovery.running = true
+            }
         }
     }
 
-    // Stage 5b — GPU hwmon power sensor → SysData._gpuPowerPath (prefer power1_average).
+    // Stage 5b — hwmon power sensor of the chosen card → SysData._gpuPowerPath (prefer power1_average).
     // Empty on machines whose driver exposes no hwmon power sensor → gpuPowerW stays -1.
     Process {
         id: gpuPowerDiscovery
-        running: true
-        command: ["sh", "-c", "for h in /sys/class/drm/card*/device/hwmon/hwmon*/; do if [ -r \"${h}power1_average\" ]; then printf '%s' \"${h}power1_average\"; break; fi; if [ -r \"${h}power1_input\" ]; then printf '%s' \"${h}power1_input\"; break; fi; done"]
+        command: ["sh", "-c", "for h in \"$1\"device/hwmon/hwmon*/; do if [ -r \"${h}power1_average\" ]; then printf '%s' \"${h}power1_average\"; break; fi; if [ -r \"${h}power1_input\" ]; then printf '%s' \"${h}power1_input\"; break; fi; done", "sh", SysData._gpuCardPath]
         stdout: StdioCollector {
             onStreamFinished: SysData._gpuPowerPath = text.trim()
         }

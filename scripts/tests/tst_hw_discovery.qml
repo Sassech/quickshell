@@ -103,6 +103,31 @@ TestCase {
         compare(Hw.fanPercent(0, 3700), 0)
     }
 
+    // GPU discovery lines: "<card dir>|<vendor>|<driver>|<boot_vga>|<gpu_busy_percent>" (1 = present).
+    function test_gpu_dell_nouveau_and_i915_expose_no_metrics() {
+        const dell = "/sys/class/drm/card0/|0x10de|nouveau|0|0\n" +
+                     "/sys/class/drm/card1/|0x8086|i915|1|0\n"
+        compare(Hw.pickGpu(dell), { path: "", backend: "" })
+    }
+
+    function test_gpu_nvidia_driver_uses_nvidia_smi() {
+        const prime = "/sys/class/drm/card0/|0x8086|i915|1|0\n" +
+                      "/sys/class/drm/card1/|0x10de|nvidia|0|0\n"
+        compare(Hw.pickGpu(prime), { path: "/sys/class/drm/card1/", backend: "smi" })
+    }
+
+    function test_gpu_prefers_discrete_card_with_metrics() {
+        const hybrid = "/sys/class/drm/card0/|0x1002|amdgpu|1|1\n" +
+                       "/sys/class/drm/card1/|0x1002|amdgpu|0|1\n"
+        compare(Hw.pickGpu(hybrid), { path: "/sys/class/drm/card1/", backend: "sysfs" })
+    }
+
+    function test_gpu_integrated_amd_alone() {
+        compare(Hw.pickGpu("/sys/class/drm/card0/|0x1002|amdgpu|1|1\n"),
+                { path: "/sys/class/drm/card0/", backend: "sysfs" })
+        compare(Hw.pickGpu(""), { path: "", backend: "" })
+    }
+
     function test_cpu_model_empty_input() {
         compare(Hw.cleanCpuModel(""), "")
         compare(Hw.cleanCpuModel(undefined), "")

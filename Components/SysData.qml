@@ -122,7 +122,8 @@ QtObject {
     property string _hwmonAwcc:     ""   // awcc/alienware_wmi path
     property string _hwmonCpu:      ""   // coretemp or k10temp path
     property string _hwmonNvme:     ""   // nvme hwmon path
-    property string _gpuCardPath:   ""   // /sys/class/drm/cardX/ path
+    property string _gpuCardPath:   ""   // /sys/class/drm/cardX/ path of the card with metrics
+    property string _gpuBackend:    ""   // "smi" (nvidia driver), "sysfs" (gpu_busy_percent) or ""
     property string _gpuPowerPath:  ""   // hwmon power1_average/power1_input path (µW)
     property string _rootDevice:    ""   // e.g. "nvme0n1"
     property string _netIface:      ""   // default network interface
@@ -928,7 +929,13 @@ QtObject {
         onTriggered: netDevFile.reload()
     }
 
-    // GPU: nvidia-smi loop 4s, fallback sysfs
+    // GPU: backend chosen by driver at discovery — nvidia-smi loop 4s or sysfs poll 4s.
+    function parseGpuDiscovery(text) {
+        const gpu = Hw.pickGpu(text)
+        data._gpuBackend = gpu.backend
+        data._gpuCardPath = gpu.path
+    }
+
     function parseNvidiaSmi(text) {
         const out = text.trim()
         if (!out || out.toLowerCase().indexOf("failed") !== -1) {
@@ -1006,7 +1013,7 @@ QtObject {
 
     property Process _nvidiaSmiProc: Process {
         id: nvidiaSmiProc
-        running: true && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        running: data._gpuBackend === "smi" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
         command: ["nvidia-smi", "--loop=4",
                   "--query-gpu=utilization.gpu,temperature.gpu,name,memory.used,memory.total,power.draw,clocks.current.graphics",
                   "--format=csv,noheader,nounits"]
@@ -1025,7 +1032,17 @@ QtObject {
         // qmllint enable signal-handler-parameters
     }
 
-    // Fallback sysfs solo si nvidia-smi falla (vendor/busy/VRAM; AMD/Intel dead code).
+    // sysfs backend (vendor/busy/VRAM): polled directly, never via nvidia-smi's onExited,
+    // which is not emitted when the binary is missing.
+    property Timer _gpuSysfsTimer: Timer {
+        interval: 4000
+        repeat: true
+        triggeredOnStart: true
+        running: data._gpuBackend === "sysfs" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        onTriggered: data.fetchGpuSysfs()
+    }
+
+    // Also the fallback when nvidia-smi exits with an error.
     property Process _gpuSysfsProc: Process {
         id: gpuSysfsProc
         command: {
