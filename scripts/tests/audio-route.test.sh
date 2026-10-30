@@ -138,6 +138,31 @@ sleep 0.5
 check "move to another sink exits 0" test "$move_rc" -eq 0
 check "the stream is now on the requested sink" test "$(stream_sink)" = "$TARGET_IDX"
 
+# Case 3b: state reports the stream with its object id, current sink and selector.
+bash "$SCRIPT" state > "$WORK/state.out" 2> "$WORK/state.err"
+state_rc=$?
+check "state exits 0" test "$state_rc" -eq 0
+check "state is valid JSON with default and streams" \
+    test "$(jq -r 'has("default") and (.streams | type == "array")' "$WORK/state.out" 2>/dev/null)" = true
+state_stream() {
+    jq -c --argjson idx "$STREAM_IDX" '.streams[] | select(.index == $idx)' "$WORK/state.out"
+}
+check "state lists the test stream on its current sink" \
+    test "$(state_stream | jq -r '.sink')" = "$TARGET_NAME"
+check "state gives the stream's PipeWire object id" \
+    test "$(state_stream | jq -r '.id | type')" = number
+check "state gives a selector that matches the app" \
+    test "$(state_stream | jq -r '.selector')" = "$TAG"
+check "state gives the WirePlumber key" \
+    test "$(state_stream | jq -r '.key')" = "Output/Audio:application.name:$TAG"
+
+# Case 3c: state reads persisted targets from the state file.
+printf '%s\n' '[stream-properties]' \
+    "Output/Audio:application.name:${TAG}={\"target\":\"${TARGET_NAME}\"}" > "$WORK/state-seed"
+AUDIO_ROUTE_STATE="$WORK/state-seed" bash "$SCRIPT" state > "$WORK/state.out" 2>/dev/null
+check "state reports the persisted target" \
+    test "$(state_stream | jq -r '.target')" = "$TARGET_NAME"
+
 # Case 4: an unknown sink selector is an error.
 bash "$SCRIPT" move "$TAG" zzz-does-not-exist > /dev/null 2>&1
 check "move to an unknown sink fails" test $? -ne 0

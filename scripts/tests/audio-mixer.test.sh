@@ -12,7 +12,7 @@ PLAYER=""
 cleanup() { [[ -n "$PLAYER" ]] && kill "$PLAYER" 2>/dev/null; rm -rf "$WORK"; }
 trap cleanup EXIT
 
-for tool in qs pw-play pactl python3; do
+for tool in qs pw-play pactl jq python3; do
     command -v "$tool" > /dev/null || { echo "skipped: $tool not installed"; exit 0; }
 done
 pactl info > /dev/null 2>&1 || { echo "skipped: no PipeWire/Pulse session"; exit 0; }
@@ -50,7 +50,8 @@ ShellRoot {
             console.warn("RESULT listed=" + (n !== undefined)
                 + " name=" + (n ? AudioSettings.appName(n.properties, n.name) : "")
                 + " detail=" + (n ? AudioSettings.appDetail(n.properties) : "")
-                + " capture=" + ctrl.appStreams.some(s => s.properties["media.class"] !== "Stream/Output/Audio"))
+                + " capture=" + ctrl.appStreams.some(s => s.properties["media.class"] !== "Stream/Output/Audio")
+                + " route=" + (n ? (ctrl.appRoutes[n.id]?.selector ?? "") + "@" + (ctrl.appRoutes[n.id]?.sink ?? "") : ""))
             if (n) ctrl.setAppVolume(n, 0.4)
             muteStep.start()
         }
@@ -94,5 +95,11 @@ check "its detail is what is playing" grep -q "detail=$TAG" <<< "$result"
 check "capture streams (cava, recorders) are left out" grep -q 'capture=false' <<< "$result"
 check "setAppVolume sets the stream volume (40%)" grep -q '^40% ' <<< "$input"
 check "toggleAppMute flips the stream's mute" grep -q " $want_mute $idx\$" <<< "$input"
+# appRoutes (audio-route.sh state) knows the stream's selector and current sink.
+sink_name="$(jq -rn --argjson i "${idx:-0}" \
+    --argjson inputs "$(pactl --format=json list sink-inputs 2>/dev/null)" \
+    --argjson sinks "$(pactl --format=json list sinks 2>/dev/null)" '
+    ($inputs[] | select(.index == $i) | .sink) as $s | $sinks[] | select(.index == $s) | .name')"
+check "appRoutes gives the app selector and its current sink" grep -q "route=pw-play@$sink_name\$" <<< "$result"
 
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; [[ -n "$result" ]] || tail -5 "$WORK/qs.log"; exit 1; fi

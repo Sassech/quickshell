@@ -22,12 +22,14 @@ Rectangle {
     required property var audioSinks
     required property var audioSources
     required property var appStreams       // PwNodes de streams de reproducción (CcAudioController)
+    required property var appRoutes        // { pwNodeId: { sink, selector, target } } (CcAudioController)
 
     signal closeRequested()
     signal setDefaultSink(var entry)
     signal setDefaultSource(var entry)
     signal setAppVolume(var node, real v)
     signal toggleAppMute(var node)
+    signal routeApp(var node, string sinkName)
 
     Column {
         id: audioDevCol
@@ -213,8 +215,10 @@ Rectangle {
         ListView {
             id: appList
             readonly property int rowHeight: 62
+            // Sinks reales a los que se puede rutear una app (los "virtuales" son cambios de perfil)
+            readonly property var routeSinks: root.audioSinks.filter(e => !e.virtual)
             width: parent.width
-            height: Math.min(count, 4) * (rowHeight + spacing) - (count > 0 ? spacing : 0)
+            height: Math.min(contentHeight, 4 * (rowHeight + spacing) - spacing)
             visible: count > 0
             spacing: 4
             clip: true
@@ -231,7 +235,20 @@ Rectangle {
                     const name = AudioSettings.appIconName(appRow.props)
                     return name ? Quickshell.iconPath(name, true) : ""
                 }
-                width: appList.width; height: appList.rowHeight; radius: 8
+                readonly property var route: root.appRoutes[modelData.id]
+                readonly property bool pinned: !!route?.target
+                readonly property string sinkLabel: {
+                    const sink = appRow.route?.sink ?? ""
+                    const entry = appList.routeSinks.find(e => e.id === sink)
+                    return entry ? entry.label : ""
+                }
+                required property int index
+                property bool expanded: false
+                // Al desplegar el selector, desplazar la lista para que entre completo
+                onExpandedChanged: if (expanded) Qt.callLater(() => appList.positionViewAtIndex(appRow.index, ListView.Contain))
+                width: appList.width
+                height: appList.rowHeight + (expanded ? sinkPicker.implicitHeight + 6 : 0)
+                radius: 8
                 color: Theme.surface3
 
                 RowLayout {
@@ -265,6 +282,88 @@ Rectangle {
                         text: AudioSettings.appDetail(appRow.props)
                         font.pixelSize: 9; color: Theme.muted2
                         elide: Text.ElideRight
+                    }
+                    // Salida de la app: acento cuando está fijada a un sink
+                    Rectangle {
+                        id: routeChip
+                        visible: !!appRow.route?.selector && appList.routeSinks.length > 1
+                        property bool hov: false
+                        Layout.preferredHeight: 18
+                        Layout.preferredWidth: Math.min(routeChipRow.implicitWidth + 12, appHeader.width * 0.35)
+                        radius: 9
+                        color: appRow.expanded || hov ? Theme.surface2 : "transparent"
+                        border.color: appRow.pinned ? Theme.accent : Theme.muted2
+                        border.width: 1
+                        RowLayout {
+                            id: routeChipRow
+                            anchors { fill: parent; leftMargin: 6; rightMargin: 6 }
+                            spacing: 3
+                            Text {
+                                text: appRow.pinned ? "󰐃" : "󰓃"; font.pixelSize: 9
+                                color: appRow.pinned ? Theme.accent : Theme.muted2
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: appRow.sinkLabel || "Salida"
+                                font.pixelSize: 9; color: Theme.text
+                                elide: Text.ElideRight
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onEntered: routeChip.hov = true
+                            onExited:  routeChip.hov = false
+                            onClicked: appRow.expanded = !appRow.expanded
+                        }
+                    }
+                }
+
+                // Selector de salida: el sink default deja la app siguiendo al default,
+                // otro sink la fija (persistente, vía WirePlumber).
+                Column {
+                    id: sinkPicker
+                    visible: appRow.expanded
+                    anchors { left: parent.left; right: parent.right; top: appHeader.bottom
+                              leftMargin: 10; rightMargin: 10; topMargin: 6 }
+                    spacing: 2
+                    Repeater {
+                        model: appRow.expanded ? appList.routeSinks : []
+                        Rectangle {
+                            id: pickRow
+                            required property var modelData
+                            readonly property bool current: modelData.id === (appRow.route?.sink ?? "")
+                            property bool hov: false
+                            width: sinkPicker.width; height: 24; radius: 6
+                            color: current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                                           : (hov ? Theme.surface2 : "transparent")
+                            RowLayout {
+                                anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                                spacing: 6
+                                Text {
+                                    text: pickRow.modelData.icon; font.pixelSize: 11
+                                    color: pickRow.current ? Theme.accent : Theme.muted2
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: pickRow.modelData.label
+                                    font.pixelSize: 10; color: Theme.text; elide: Text.ElideRight
+                                }
+                                Text {
+                                    visible: pickRow.modelData.active
+                                    text: "Predeterminada"; font.pixelSize: 8; color: Theme.muted2
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onEntered: pickRow.hov = true
+                                onExited:  pickRow.hov = false
+                                onClicked: {
+                                    appRow.expanded = false
+                                    if (!pickRow.current || (pickRow.modelData.active && appRow.pinned))
+                                        root.routeApp(appRow.modelData, pickRow.modelData.id)
+                                }
+                            }
+                        }
                     }
                 }
 

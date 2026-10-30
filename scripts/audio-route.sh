@@ -3,7 +3,7 @@
 # (pactl move-sink-input) and persistently (WirePlumber's built-in per-stream
 # state, which node.stream.restore-target already applies on the next launch).
 #
-#   audio-route.sh list | sinks | apps | pins
+#   audio-route.sh list | sinks | apps | pins | state
 #   audio-route.sh move <app> <sink>
 #   audio-route.sh pin <app> <sink>
 #   audio-route.sh unpin <app> [--no-reload]
@@ -42,6 +42,7 @@ Commands:
   pin <app> <sink>           Move the app now and let WirePlumber persist the target
   unpin <app> [--no-reload]  Forget the persisted target and reload
   pins                       Show the persisted app -> sink routes
+  state                      Print default sink and active streams as JSON
   -h, --help                 Show this help
 
 Selectors are case-insensitive substrings. <sink> matches the sink name and its
@@ -295,33 +296,55 @@ state_escape() {
     printf '%s\n' "$out"
 }
 
+# jq filter: one sink-input -> "<class>\x1f<field>\x1f<value>", the parts of the
+# state key WirePlumber derives for it (first present of application.id,
+# application.name, media.name, node.name). Empty when no field is present.
+# shellcheck disable=SC2016  # jq program, not shell expansions
+KEY_PARTS_JQ='
+    def s: if type == "string" then . else "" end;
+    def key_parts:
+        ((.properties["media.class"]? // "" | s) | sub("^Stream/"; "")) as $class
+        | (if (.properties["application.id"]? // "" | s) != "" then
+             "application.id\u001f\(.properties["application.id"])"
+           elif (.properties["application.name"]? // "" | s) != "" then
+             "application.name\u001f\(.properties["application.name"])"
+           elif (.properties["media.name"]? // "" | s) != "" then
+             "media.name\u001f\(.properties["media.name"])"
+           elif (.properties["node.name"]? // "" | s) != "" then
+             "node.name\u001f\(.properties["node.name"])"
+           else empty end) as $kv
+        | "\($class)\u001f\($kv)";'
+
+# Prints "<class>:<field>:<escaped value>" for the key parts read from stdin.
+format_key() {
+    local class field value
+    IFS=$'\x1f' read -r class field value || true
+    [[ -n "${class:-}" && -n "${field:-}" ]] || return 1
+    printf '%s:%s:%s\n' "$class" "$field" "$(state_escape "$value")"
+}
+
 # Prints the state key WirePlumber would use for sink-input <idx>, rebuilt from
-# the live stream properties (first present of application.id, application.name,
-# media.name, node.name).
+# the live stream properties.
 stream_key() {
-    local idx="$1" json class field value
+    local idx="$1" json
     if ! json="$(pactl --format=json list sink-inputs 2>/dev/null)"; then
         return 1
     fi
-    IFS=$'\x1f' read -r class field value < <(
-        printf '%s\n' "$json" | jq -r --argjson idx "$idx" '
-            def s: if type == "string" then . else "" end;
-            .[]
-            | select(.index == $idx)
-            | ((.properties["media.class"]? // "" | s) | sub("^Stream/"; "")) as $class
-            | (if (.properties["application.id"]? // "" | s) != "" then
-                 "application.id\u001f\(.properties["application.id"])"
-               elif (.properties["application.name"]? // "" | s) != "" then
-                 "application.name\u001f\(.properties["application.name"])"
-               elif (.properties["media.name"]? // "" | s) != "" then
-                 "media.name\u001f\(.properties["media.name"])"
-               elif (.properties["node.name"]? // "" | s) != "" then
-                 "node.name\u001f\(.properties["node.name"])"
-               else empty end) as $kv
-            | "\($class)\u001f\($kv)"'
-    )
-    [[ -n "$class" && -n "$field" ]] || return 1
-    printf '%s:%s:%s\n' "$class" "$field" "$(state_escape "$value")"
+    printf '%s\n' "$json" \
+        | jq -r --argjson idx "$idx" "$KEY_PARTS_JQ"' .[] | select(.index == $idx) | key_parts' \
+        | format_key
+}
+
+# Prints "key<TAB>target" for every persisted target in $STATE.
+read_targets() {
+    local line key target
+    [[ -r "$STATE" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == *=* ]] || continue
+        key="${line%%=*}"
+        target="$(printf '%s' "${line#*=}" | jq -r '.target // ""' 2>/dev/null || true)"
+        [[ -n "$target" ]] && printf '%s\t%s\n' "$key" "$target"
+    done < "$STATE"
 }
 
 # Polls $STATE for up to ~3 s until <key> carries target == <target>.
@@ -443,6 +466,54 @@ cmd_pins() {
         IFS=$'\t' read -r app target label <<< "$row"
         printf '%s\t%s\t%s\n' "$app" "$target" "$label"
     done
+}
+
+# Machine-readable snapshot for the Quickshell mixer: the default sink and every
+# active playback stream with its PipeWire object id, current sink, the selector
+# to pass to move/pin/unpin, its WirePlumber state key and persisted target.
+cmd_state() {
+    local sinks_json inputs_json default_sink row idx id sink selector parts key
+    local -A targets=()
+    local -a objects=()
+
+    sinks_json="$(pactl --format=json list sinks 2>/dev/null)" \
+        || die "pactl could not query the sinks (is PipeWire running?)"
+    inputs_json="$(pactl --format=json list sink-inputs 2>/dev/null)" \
+        || die "pactl could not query the active streams (is PipeWire running?)"
+    default_sink="$(pactl get-default-sink 2>/dev/null || true)"
+
+    while IFS=$'\t' read -r key sink; do
+        [[ -n "$key" ]] && targets["$key"]="$sink"
+    done < <(read_targets)
+
+    while IFS= read -r row; do
+        [[ -n "$row" ]] || continue
+        IFS=$'\x1e' read -r idx id sink selector parts <<< "$row"
+        key="$(format_key <<< "$parts" || true)"
+        objects+=("$(jq -cn --argjson index "$idx" --argjson id "$id" \
+            --arg sink "$sink" --arg selector "$selector" --arg key "$key" \
+            --arg target "${targets[$key]:-}" \
+            '{index: $index, id: $id, sink: $sink, selector: $selector,
+              key: $key, target: $target}')")
+    done < <(
+        printf '%s\n' "$inputs_json" | jq -r --argjson sinks "$sinks_json" "$KEY_PARTS_JQ"'
+            ($sinks | map({ key: (.index | tostring), value: .name }) | from_entries) as $names
+            | .[]
+            | (.properties["application.name"]? // "" | s) as $app
+            | (.properties["application.process.binary"]? // "" | s) as $bin
+            | (.properties["media.name"]? // "" | s) as $media
+            | (.properties["node.name"]? // "" | s) as $node
+            | [ (.index | tostring),
+                (.properties["object.id"]? // "-1" | tostring),
+                ($names[(.sink // -1) | tostring] // ""),
+                ([$app, $bin, $media, $node]
+                 | map(select(. != "" and . != "(null)")) | .[0] // ""),
+                ([key_parts] | .[0] // "") ]
+            | join("\u001e")'
+    )
+
+    printf '%s\n' "${objects[@]}" | jq -cs --arg default "$default_sink" \
+        '{default: $default, streams: map(select(. != null))}'
 }
 
 cmd_move() {
@@ -618,6 +689,7 @@ main() {
         pin)   shift; cmd_pin "$@" ;;
         unpin) shift; cmd_unpin "$@" ;;
         pins)  shift; cmd_pins ;;
+        state) shift; cmd_state ;;
         *) usage_error "unknown command: $cmd" ;;
     esac
 }

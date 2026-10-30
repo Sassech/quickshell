@@ -40,6 +40,7 @@ Item {
     required property var audioSinks
     required property var audioSources
     required property var audioAppStreams
+    required property var audioAppRoutes
 
     required property var    fanProfiles
     required property string fanProfile
@@ -112,6 +113,7 @@ Item {
     signal audioSetDefaultSource(var entry)
     signal audioSetAppVolume(var node, real v)
     signal audioToggleAppMute(var node)
+    signal audioRouteApp(var node, string sinkName)
 
     // Power signals
     signal powerSetProfile(var profile)
@@ -272,11 +274,13 @@ Item {
                     audioSinks:   root.audioSinks
                     audioSources: root.audioSources
                     appStreams:   root.audioAppStreams
+                    appRoutes:    root.audioAppRoutes
                     onCloseRequested:          root.closePanel()
                     onSetDefaultSink: (e)   => root.audioSetDefaultSink(e)
                     onSetDefaultSource: (e) => root.audioSetDefaultSource(e)
                     onSetAppVolume: (n, v)  => root.audioSetAppVolume(n, v)
                     onToggleAppMute: (n)    => root.audioToggleAppMute(n)
+                    onRouteApp: (n, s)      => root.audioRouteApp(n, s)
                 }
             }
         }

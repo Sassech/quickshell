@@ -45,6 +45,55 @@ QtObject {
         if (node?.audio) node.audio.muted = !node.audio.muted
     }
 
+    // Salida por app (scripts/audio-route.sh state): { pwNodeId: { sink, selector, target } }.
+    // `target` es el sink persistido por WirePlumber; vacío = la app sigue al default.
+    property var appRoutes: ({})
+
+    function loadAppRoutes() {
+        if (!_appRouteStateProc.running) _appRouteStateProc.running = true
+    }
+
+    // Elegir el sink default deja la app siguiendo al default (unpin si estaba fijada);
+    // cualquier otro sink la fija de forma persistente (pin).
+    function routeApp(node, sinkName) {
+        const route = node ? root.appRoutes[node.id] : undefined
+        if (!route || !route.selector || !sinkName || _appRouteProc.running) return
+        let args
+        if (sinkName === root._activeSinkName)
+            args = route.target ? ["unpin", route.selector, "--no-reload"] : ["move", route.selector, sinkName]
+        else
+            args = ["pin", route.selector, sinkName]
+        _appRouteProc.command = ["bash", Paths.scripts + "/audio-route.sh"].concat(args)
+        _appRouteProc.running = true
+    }
+
+    property var _appRouteStateProc: JsonProcess {
+        id: _appRouteStateProc
+        command: ["bash", Paths.scripts + "/audio-route.sh", "state"]
+        onParsed: data => {
+            const map = ({})
+            for (const s of (data?.streams ?? []))
+                map[s.id] = { sink: s.sink, selector: s.selector, target: s.target }
+            root.appRoutes = map
+        }
+    }
+
+    property var _appRouteProc: Process {
+        id: _appRouteProc
+        command: ["bash", "-c", ""]
+        // qmllint disable signal-handler-parameters
+        onExited: root.loadAppRoutes()
+        // qmllint enable signal-handler-parameters
+    }
+
+    // Re-leer rutas cuando aparece o desaparece un stream (debounce: los nodos llegan en ráfaga)
+    onAppStreamsChanged: if (root.panelVisible && root.panelActive) _appRouteDebounce.restart()
+    property var _appRouteDebounce: Timer {
+        id: _appRouteDebounce
+        interval: 300
+        onTriggered: root.loadAppRoutes()
+    }
+
     // Sincronizar tracking cuando Pipewire avisa de un cambio real
     property var _pwConnections: Connections {
         target: Pipewire
@@ -233,10 +282,11 @@ QtObject {
         root._activeSinkName = entry.id
         Pipewire.preferredDefaultAudioSink = entry.node
         root._pwRev++
-        var safe = entry.id.replace(/'/g, "'\\''")
+        // Solo se mueven las apps sin salida fijada; las fijadas conservan su sink.
         _audioMoveSinkProc.command = ["bash", "-c",
-            "pactl list short sink-inputs | awk '{print $1}' | " +
-            "xargs -r -I{} pactl move-sink-input {} '" + safe + "' 2>/dev/null"]
+            "bash \"$1\" state | jq -r '.streams[] | select(.target == \"\") | .index' | " +
+            "xargs -r -I{} pactl move-sink-input {} \"$2\" 2>/dev/null",
+            "move-sinks", Paths.scripts + "/audio-route.sh", entry.id]
         _audioMoveSinkProc.running = true
     }
 
@@ -340,7 +390,13 @@ QtObject {
     }
 
     // Mover streams al nuevo sink/source
-    property var _audioMoveSinkProc:   Process { id: _audioMoveSinkProc;   command: ["bash", "-c", ""] }
+    property var _audioMoveSinkProc: Process {
+        id: _audioMoveSinkProc
+        command: ["bash", "-c", ""]
+        // qmllint disable signal-handler-parameters
+        onExited: root.loadAppRoutes()
+        // qmllint enable signal-handler-parameters
+    }
     property var _audioMoveSourceProc: Process { id: _audioMoveSourceProc; command: ["bash", "-c", ""] }
 
     // Detectar tarjetas combo-jack (Speaker/Headphones como perfiles ALSA)
@@ -397,6 +453,9 @@ QtObject {
 
     // Cargar dispositivos al activar el panel
     onPanelActiveChanged: {
-        if (root.panelActive && root.panelVisible) root.loadAudioDevices()
+        if (root.panelActive && root.panelVisible) {
+            root.loadAudioDevices()
+            root.loadAppRoutes()
+        }
     }
 }
