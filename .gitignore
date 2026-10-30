@@ -1,4 +1,3 @@
-config/*
 Components/Theme.qml
 lockscreen/palette.json
 AGENTS.md
@@ -20,3 +19,4 @@ scripts/qs-helper/qs-helper
 .qmlls.ini
 NATIVE-AUDIT.md
 odd/
+config/.installed
