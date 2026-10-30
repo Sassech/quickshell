@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.UPower
+import "hw-discovery.js" as Hw
 
 // SysData — Centralized system data provider.
 // CPU/RAM/GPU/Disk/Net/Fan via native QML pollers; Battery reactivo via UPower.
@@ -103,9 +104,19 @@ QtObject {
     property real   batTimeEmpty:   _upDev ? _upDev.timeToEmpty : 0
     property real   batTimeFull:    _upDev ? _upDev.timeToFull  : 0
 
-    // BAT V×I fallback state (µV/µA → V/A; -1 = unreadable).
-    property real _batVoltageV: -1
-    property real _batCurrentA: -1
+    // Battery power fallback, discovered by type == Battery (shell.qml → Hw.pickBattery).
+    // _batSource: "power" (power_now), "vi" (voltage_now × current_now) or "" (none).
+    property string _batPath:   ""
+    property string _batSource: ""
+    property real _batVoltageV: -1   // µV → V; -1 = unreadable
+    property real _batCurrentA: -1   // µA → A
+    property real _batPowerNowW: -1  // µW → W
+
+    function parseBatteryDiscovery(text) {
+        const b = Hw.pickBattery(text)
+        data._batPath   = b.path
+        data._batSource = b.source
+    }
 
     // Discovery cache (set once at startup by shell.qml)
     property string _hwmonSmm:      ""   // dell_smm path
@@ -156,10 +167,10 @@ QtObject {
         if (!data.batCharging && !data.batFull) {
             if (data.batChangeRate >= 0.5)
                 return data.batChangeRate
-            if (data._batVoltageV > 0 && data._batCurrentA >= 0) {
-                const w = data._batVoltageV * data._batCurrentA
-                if (w >= 0.5) return w
-            }
+            const w = data._batSource === "power" ? data._batPowerNowW
+                    : (data._batVoltageV > 0 && data._batCurrentA >= 0) ? data._batVoltageV * data._batCurrentA
+                    : -1
+            if (w >= 0.5) return w
         }
         return -1
     }
@@ -230,7 +241,7 @@ QtObject {
 
     function parseCpuInfo(text) {
         const lines = text.trim().split('\n')
-        data.cpuModel  = (lines[0] || "").trim()
+        data.cpuModel  = Hw.cleanCpuModel(lines[0])
         data.cpuNcores = parseInt(lines[1]) || 0
     }
 
@@ -485,10 +496,20 @@ QtObject {
         data._prevPsysMs = nowMs
     }
 
-    // BAT0 V×I vía FileView (paths estáticos, sin shell).
+    // Battery readers — bound to the discovered battery and its source. Empty path = no source.
+    property FileView _batPowerFile: FileView {
+        id: batPowerFile
+        path: (data._batPath && data._batSource === "power") ? (data._batPath + "power_now") : ""
+        onLoaded: {
+            const uw = parseInt(text().trim())
+            data._batPowerNowW = (!isNaN(uw) && uw >= 0) ? uw / 1000000 : -1
+        }
+        onLoadFailed: data._batPowerNowW = -1
+    }
+
     property FileView _batVoltageFile: FileView {
         id: batVoltageFile
-        path: "/sys/class/power_supply/BAT0/voltage_now"
+        path: (data._batPath && data._batSource === "vi") ? (data._batPath + "voltage_now") : ""
         onLoaded: {
             const v = parseInt(text().trim()) || 0
             data._batVoltageV = v > 0 ? v / 1000000 : -1
@@ -498,7 +519,7 @@ QtObject {
 
     property FileView _batCurrentFile: FileView {
         id: batCurrentFile
-        path: "/sys/class/power_supply/BAT0/current_now"
+        path: (data._batPath && data._batSource === "vi") ? (data._batPath + "current_now") : ""
         onLoaded: {
             const a = parseInt(text().trim())
             data._batCurrentA = (a !== undefined && a !== null && !isNaN(a) && a >= 0) ? a / 1000000 : -1
@@ -544,8 +565,12 @@ QtObject {
 
     // Immediate sample of every energy source (reload; onLoaded consumes the fresh value).
     function _samplePower() {
-        batVoltageFile.reload()
-        batCurrentFile.reload()
+        if (data._batSource === "power") {
+            batPowerFile.reload()
+        } else if (data._batSource === "vi") {
+            batVoltageFile.reload()
+            batCurrentFile.reload()
+        }
         if (data._raplEnergyPath) {
             raplEnergyFile.reload()
             raplMaxFile.reload()

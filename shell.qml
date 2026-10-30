@@ -62,9 +62,20 @@ ShellRoot {
     Process {
         id: cpuInfoDiscovery
         running: true
-        command: ["sh", "-c", "awk -F': ' '/^model name/{gsub(/\\(R\\)|\\(TM\\)|11th Gen /,\"\"); gsub(/ @ [0-9.]+GHz/,\"\"); gsub(/  +/,\" \"); print; exit}' /proc/cpuinfo; grep -c '^processor' /proc/cpuinfo"]
+        command: ["sh", "-c", "grep -m1 '^model name' /proc/cpuinfo; grep -c '^processor' /proc/cpuinfo"]
         stdout: StdioCollector {
             onStreamFinished: SysData.parseCpuInfo(text)
+        }
+    }
+
+    // Stage 4b — battery by type (never BAT0 by name) → SysData._batPath/_batSource.
+    // Line per supply: "<dir>|<type>|<power_now>|<current_now>|<voltage_now>" (1 = file exists).
+    Process {
+        id: batteryDiscovery
+        running: true
+        command: ["sh", "-c", "for d in /sys/class/power_supply/*/; do t=$(cat \"${d}type\" 2>/dev/null); e() { [ -r \"$d$1\" ] && echo 1 || echo 0; }; printf '%s|%s|%s|%s|%s\\n' \"$d\" \"$t\" $(e power_now) $(e current_now) $(e voltage_now); done"]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.parseBatteryDiscovery(text)
         }
     }
 
