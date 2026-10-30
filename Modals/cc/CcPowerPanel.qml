@@ -66,7 +66,16 @@ Rectangle {
             font.pixelSize: 10; font.weight: Font.DemiBold; color: Theme.muted1
         }
 
+        Text {
+            visible: !SysData.powerProfilesAvailable
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: "Unavailable — install power-profiles-daemon"
+            font.pixelSize: 9; color: Theme.muted2
+        }
+
         Flow {
+            visible: SysData.powerProfilesAvailable
             width: parent.width
             spacing: 6
 

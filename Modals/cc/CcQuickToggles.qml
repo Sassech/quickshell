@@ -106,18 +106,19 @@ Column {
 
         CcToggleCard {
             active: root.activePanel === "power"
-            icon: root.powerIconFn(PowerProfiles.profile)
+            icon: SysData.powerProfilesAvailable ? root.powerIconFn(PowerProfiles.profile) : "󰈐"
             iconColor: {
+                if (!SysData.powerProfilesAvailable) return Theme.muted1
                 if (PowerProfiles.profile === PowerProfile.Performance) return Theme.error
                 if (PowerProfiles.profile === PowerProfile.PowerSaver)  return Theme.blue
                 return Theme.accent
             }
             title: "Power & Fans"
             subtitle: {
-                var p = root.powerLabelFn(PowerProfiles.profile)
-                if (SysData.fanAvailable && SysData.fan1Rpm > 0)
-                    p += " · " + SysData.fan1Rpm + " rpm"
-                return p
+                var parts = []
+                if (SysData.powerProfilesAvailable) parts.push(root.powerLabelFn(PowerProfiles.profile))
+                if (SysData.fanAvailable && SysData.fan1Rpm > 0) parts.push(SysData.fan1Rpm + " rpm")
+                return parts.length > 0 ? parts.join(" · ") : "No power profiles"
             }
             onClicked: () => root.openPower()
         }

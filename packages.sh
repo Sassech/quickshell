@@ -204,6 +204,21 @@ for svc in "${!SERVICE_PKGS[@]}"; do
     fi
 done
 
+# Power profiles (Quickshell PowerProfiles, CC power panel): power-profiles-daemon and
+# tuned-ppd both provide the D-Bus service as "ppd-service" and conflict, so keep whichever is installed.
+inc total
+if rpm -q --whatprovides ppd-service &>/dev/null; then
+    echo "   ✅ ppd-service ($(rpm -q --whatprovides ppd-service --qf '%{NAME}'))"
+else
+    echo "   ⬇  ppd-service (power-profiles-daemon) — installing..."
+    if dnf_install power-profiles-daemon; then
+        echo "   ✅ power-profiles-daemon installed"
+    else
+        inc failed
+        echo "   ❌ power-profiles-daemon — install failed (see $LOG_FILE)"
+    fi
+fi
+
 for tool in "${!MANUAL_PKGS[@]}"; do
     inc total
     if command -v "$tool" &>/dev/null; then

@@ -186,6 +186,7 @@ QtObject {
     property var    cpuCoreTemps:   []
 
     // Extended disk detail
+    property bool   powerProfilesAvailable: false   // power-profiles D-Bus service present
     property string diskModel:      ""
     property string diskFirmware:   ""
     property int    diskTemp:       0

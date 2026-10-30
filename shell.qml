@@ -127,6 +127,17 @@ ShellRoot {
         }
     }
 
+    // Stage 5c — power-profiles D-Bus service (power-profiles-daemon or tuned-ppd, running or
+    // activatable) → SysData.powerProfilesAvailable. Without it PowerProfiles reports a fake "Balanced".
+    Process {
+        id: powerProfilesDiscovery
+        running: true
+        command: ["sh", "-c", "busctl --system --no-legend list 2>/dev/null | grep -qE '^(net\\.hadess|org\\.freedesktop\\.UPower)\\.PowerProfiles ' && echo 1"]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.powerProfilesAvailable = text.trim() === "1"
+        }
+    }
+
     // Stage 6 — RAPL: resolve the CPU package energy counter by NAME (package-*, not index),
     // skipping mmio variants (intel-rapl-mmio:0 also reports package-0) → SysData._raplEnergyPath.
     Process {
