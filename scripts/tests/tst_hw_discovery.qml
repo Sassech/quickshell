@@ -59,6 +59,50 @@ TestCase {
         compare(Hw.pickBattery(""), { path: "", source: "" })
     }
 
+    // Fan discovery lines: "<hwmon name>|<dir>|<fan indices with _input>|<fan indices with _max>".
+    readonly property string dellFans:
+        "AC|/sys/class/hwmon/hwmon0/||\n" +
+        "alienware_wmi|/sys/class/hwmon/hwmon4/|1,2|1,2\n" +
+        "dell_smm|/sys/class/hwmon/hwmon5/|1,2|1,2\n" +
+        "coretemp|/sys/class/hwmon/hwmon6/||\n"
+    readonly property string asusFans:
+        "asus|/sys/class/hwmon/hwmon3/|1|\n" +
+        "coretemp|/sys/class/hwmon/hwmon4/||\n"
+
+    function test_fans_dell_uses_one_source_not_both() {
+        compare(Hw.pickFanSource(dellFans), {
+            path: "/sys/class/hwmon/hwmon5/",
+            fans: [{ index: 1, hasMax: true }, { index: 2, hasMax: true }]
+        })
+    }
+
+    function test_fans_asus_single_fan_without_max() {
+        compare(Hw.pickFanSource(asusFans), {
+            path: "/sys/class/hwmon/hwmon3/",
+            fans: [{ index: 1, hasMax: false }]
+        })
+    }
+
+    function test_fans_desktop_superio_ignores_gpu_fan() {
+        const desktop = "amdgpu|/sys/class/hwmon/hwmon1/|1|1\n" +
+                        "nct6775|/sys/class/hwmon/hwmon2/|1,2,3|\n"
+        compare(Hw.pickFanSource(desktop), {
+            path: "/sys/class/hwmon/hwmon2/",
+            fans: [{ index: 1, hasMax: false }, { index: 2, hasMax: false }]
+        })
+    }
+
+    function test_fans_only_gpu_or_none() {
+        compare(Hw.pickFanSource("amdgpu|/sys/class/hwmon/hwmon1/|1|1\n"), { path: "", fans: [] })
+        compare(Hw.pickFanSource(""), { path: "", fans: [] })
+    }
+
+    function test_fan_percent_needs_max() {
+        compare(Hw.fanPercent(1850, 3700), 50)
+        compare(Hw.fanPercent(2800, 0), -1)
+        compare(Hw.fanPercent(0, 3700), 0)
+    }
+
     function test_cpu_model_empty_input() {
         compare(Hw.cleanCpuModel(""), "")
         compare(Hw.cleanCpuModel(undefined), "")

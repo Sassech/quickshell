@@ -76,8 +76,8 @@ QtObject {
 
     property int fan1Rpm: 0
     property int fan2Rpm: 0
-    property int fan1Percent: 0
-    property int fan2Percent: 0
+    property int fan1Percent: -1   // -1 = no fanN_max (RPM only)
+    property int fan2Percent: -1
     property int fanCpuTemp: 0
     property int fanGpuTemp: 0
     property string fanProfile: ""
@@ -119,7 +119,6 @@ QtObject {
     }
 
     // Discovery cache (set once at startup by shell.qml)
-    property string _hwmonSmm:      ""   // dell_smm path
     property string _hwmonAwcc:     ""   // awcc/alienware_wmi path
     property string _hwmonCpu:      ""   // coretemp or k10temp path
     property string _hwmonNvme:     ""   // nvme hwmon path
@@ -212,7 +211,6 @@ QtObject {
             const name = line.substring(0, idx).trim()
             const path = line.substring(idx + 1).trim()
             switch (name) {
-            case "dell_smm":      data._hwmonSmm  = path; break
             case "awcc":
             case "alienware_wmi": data._hwmonAwcc = path; break
             case "coretemp":
@@ -794,8 +792,22 @@ QtObject {
     }
 
     // Fan poller hwmon sysfs 5s
-    property int _fanMax1: 3700
-    property int _fanMax2: 4000
+    // Fan source discovered by shell.qml → Hw.pickFanSource (one hwmon, up to 2 fans).
+    // _fanMaxN = 0 → no fanN_max: fanNPercent stays -1 and the UI shows RPM only.
+    property string _fanPath:  ""
+    property int    fanCount:  0
+    property bool   _fan1HasMax: false
+    property bool   _fan2HasMax: false
+    property int _fanMax1: 0
+    property int _fanMax2: 0
+
+    function parseFanDiscovery(text) {
+        const src = Hw.pickFanSource(text)
+        data._fan1HasMax = src.fans.length > 0 && src.fans[0].hasMax
+        data._fan2HasMax = src.fans.length > 1 && src.fans[1].hasMax
+        data._fanPath = src.path
+        data.fanCount = src.fans.length
+    }
 
     property Timer _fanTimer: Timer {
         id: fanTimer
@@ -804,11 +816,13 @@ QtObject {
         running: true && (data.anyCcVisible || data.anySysStatsVisible)
         triggeredOnStart: true
         onTriggered: {
-            if (data._hwmonSmm) {
+            if (data.fanCount > 0) {
                 fanRpm1File.reload()
+                if (data._fan1HasMax) fanMax1File.reload()
+            }
+            if (data.fanCount > 1) {
                 fanRpm2File.reload()
-                fanMax1File.reload()
-                fanMax2File.reload()
+                if (data._fan2HasMax) fanMax2File.reload()
             }
             if (data._hwmonAwcc) {
                 awccTemp1File.reload()
@@ -820,29 +834,29 @@ QtObject {
 
     property FileView _fanRpm1File: FileView {
         id: fanRpm1File
-        path: data._hwmonSmm ? (data._hwmonSmm + "fan1_input") : ""
+        path: data.fanCount >= 1 ? (data._fanPath + "fan1_input") : ""
         onLoaded: {
             const r = parseInt(text().trim()) || 0
             data.fan1Rpm = r
-            data.fan1Percent = (r > 0 && data._fanMax1 > 0) ? Math.round(r * 100 / data._fanMax1) : 0
+            data.fan1Percent = Hw.fanPercent(r, data._fanMax1)
             data.fanAvailable = (data.fan1Rpm > 0 || data.fan2Rpm > 0)
         }
     }
 
     property FileView _fanRpm2File: FileView {
         id: fanRpm2File
-        path: data._hwmonSmm ? (data._hwmonSmm + "fan2_input") : ""
+        path: data.fanCount >= 2 ? (data._fanPath + "fan2_input") : ""
         onLoaded: {
             const r = parseInt(text().trim()) || 0
             data.fan2Rpm = r
-            data.fan2Percent = (r > 0 && data._fanMax2 > 0) ? Math.round(r * 100 / data._fanMax2) : 0
+            data.fan2Percent = Hw.fanPercent(r, data._fanMax2)
             data.fanAvailable = (data.fan1Rpm > 0 || data.fan2Rpm > 0)
         }
     }
 
     property FileView _fanMax1File: FileView {
         id: fanMax1File
-        path: data._hwmonSmm ? (data._hwmonSmm + "fan1_max") : ""
+        path: (data.fanCount >= 1 && data._fan1HasMax) ? (data._fanPath + "fan1_max") : ""
         onLoaded: {
             const m = parseInt(text().trim()) || 0
             if (m > 0) data._fanMax1 = m
@@ -851,7 +865,7 @@ QtObject {
 
     property FileView _fanMax2File: FileView {
         id: fanMax2File
-        path: data._hwmonSmm ? (data._hwmonSmm + "fan2_max") : ""
+        path: (data.fanCount >= 2 && data._fan2HasMax) ? (data._fanPath + "fan2_max") : ""
         onLoaded: {
             const m = parseInt(text().trim()) || 0
             if (m > 0) data._fanMax2 = m

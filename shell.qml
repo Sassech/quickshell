@@ -20,7 +20,7 @@ ShellRoot {
     // Solo stage 2 depende de stage 1 (necesita SysData._hwmonCpu). Sin gate global:
     // cada poller de SysData arranca por dato propio (ver odd/tasks/discovery-independiente.md).
 
-    // Stage 1 — hwmon names → SysData._hwmonSmm/_hwmonAwcc/_hwmonCpu/_hwmonNvme
+    // Stage 1 — hwmon names → SysData._hwmonAwcc/_hwmonCpu/_hwmonNvme
     Process {
         id: hwmonDiscovery
         running: true
@@ -76,6 +76,17 @@ ShellRoot {
         command: ["sh", "-c", "for d in /sys/class/power_supply/*/; do t=$(cat \"${d}type\" 2>/dev/null); e() { [ -r \"$d$1\" ] && echo 1 || echo 0; }; printf '%s|%s|%s|%s|%s\\n' \"$d\" \"$t\" $(e power_now) $(e current_now) $(e voltage_now); done"]
         stdout: StdioCollector {
             onStreamFinished: SysData.parseBatteryDiscovery(text)
+        }
+    }
+
+    // Stage 4c — fan source (any hwmon with fanN_input, one per machine) → SysData._fanPath.
+    // Line per hwmon: "<name>|<dir>|<indices with fanN_input>|<indices with fanN_max>".
+    Process {
+        id: fanDiscovery
+        running: true
+        command: ["sh", "-c", "for d in /sys/class/hwmon/hwmon*/; do [ -r \"${d}name\" ] || continue; i=''; m=''; for f in \"$d\"fan*_input; do [ -r \"$f\" ] || continue; n=${f##*/fan}; n=${n%_input}; i=\"$i${i:+,}$n\"; [ -r \"${d}fan${n}_max\" ] && m=\"$m${m:+,}$n\"; done; printf '%s|%s|%s|%s\\n' \"$(cat \"${d}name\")\" \"$d\" \"$i\" \"$m\"; done"]
+        stdout: StdioCollector {
+            onStreamFinished: SysData.parseFanDiscovery(text)
         }
     }
 

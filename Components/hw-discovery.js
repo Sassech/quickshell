@@ -28,3 +28,33 @@ function pickBattery(text) {
     }
     return { path: "", source: "" }
 }
+
+// Fan discovery: lines "<hwmon name>|<dir>|<indices with fanN_input>|<indices with fanN_max>".
+// One source per machine: the Dell exposes the same fans through dell_smm and alienware_wmi.
+// GPU drivers report the graphics card fan, not the system fans. The UI shows up to 2 fans.
+const _gpuHwmon = ["amdgpu", "radeon", "nouveau", "nvidia", "i915", "xe"]
+const _fanPriority = ["dell_smm", "thinkpad", "asus", "alienware_wmi", "awcc"]
+
+function pickFanSource(text) {
+    let best = null
+    for (const line of String(text ?? "").split("\n")) {
+        const f = line.trim().split("|")
+        if (f.length < 4 || _gpuHwmon.indexOf(f[0]) !== -1) continue
+        const inputs = f[2].split(",").filter(s => s !== "").map(Number)
+        if (inputs.length === 0) continue
+        const maxes = f[3].split(",").filter(s => s !== "").map(Number)
+        const rank = _fanPriority.indexOf(f[0])
+        const cand = {
+            rank: rank === -1 ? _fanPriority.length : rank,
+            path: f[1],
+            fans: inputs.slice(0, 2).map(i => ({ index: i, hasMax: maxes.indexOf(i) !== -1 }))
+        }
+        if (!best || cand.rank < best.rank) best = cand
+    }
+    return best ? { path: best.path, fans: best.fans } : { path: "", fans: [] }
+}
+
+// RPM → percent of fanN_max; -1 when there is no max (show RPM only, never an invented %).
+function fanPercent(rpm, max) {
+    return max > 0 ? Math.round(rpm * 100 / max) : -1
+}

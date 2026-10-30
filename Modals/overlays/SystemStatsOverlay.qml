@@ -606,7 +606,7 @@ OverlayWindow {
                             model: [
                                 { label: "F1", rpm: SysData.fan1Rpm, pct: SysData.fan1Percent, color: Theme.accent },
                                 { label: "F2", rpm: SysData.fan2Rpm, pct: SysData.fan2Percent, color: Theme.accent2 }
-                            ]
+                            ].slice(0, SysData.fanCount)   // only fans that exist
                             Row {
                                 id: fanRow
                                 required property var modelData
@@ -618,6 +618,7 @@ OverlayWindow {
                                 }
                                 Item {
                                     width: fanRow.width - 80 - 16 - 6 - 6; height: 6
+                                    visible: fanRow.modelData.pct >= 0   // no fanN_max → RPM only
                                     anchors.verticalCenter: parent.verticalCenter
                                     Rectangle { anchors.fill: parent; radius: 3; color: Theme.surface3 }
                                     Rectangle {
