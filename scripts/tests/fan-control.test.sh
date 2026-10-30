@@ -69,6 +69,21 @@ check "set_profile names the valid profiles" bash -c '[[ "$1" == *"perfil invál
 run set_profile auto
 check "set_profile auto still maps to balanced" test "$(cat "$ACPI/platform_profile")" = "balanced"
 
+# Input validation: the script runs as root through the sudoers rule.
+echo balanced > "$ACPI/platform_profile"
+for bad in '.*' 'bal.*' $'balanced\n.*' 'ATTACKER\|.*'; do
+    run set_profile "$bad" 2>/dev/null; rc=$?
+    check "set_profile rejects pattern-like input $(printf %q "$bad")" test "$rc" = 1
+done
+check "rejected profiles never reach the file" test "$(cat "$ACPI/platform_profile")" = "balanced"
+echo 0 > "$HW/hwmon4/fan1_boost"
+for bad in '12abc' '1+1' 'HWMON_SMM[$(touch '"$WORK"'/pwned)]' 'abc'; do
+    run set_pwm "$bad" 2>/dev/null; rc=$?
+    check "set_pwm rejects non-numeric $(printf %q "$bad")" test "$rc" = 1
+done
+check "set_pwm never evaluates its argument" test ! -e "$WORK/pwned"
+check "rejected pwm values never reach fan1_boost" test "$(cat "$HW/hwmon4/fan1_boost")" = "0"
+
 # Machine without platform profile support (desktop): nothing to read or list.
 rm -rf "$PP"/* "$ACPI"/*
 check "get_profile is empty without platform profile" test -z "$(run get_profile)"

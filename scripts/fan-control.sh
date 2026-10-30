@@ -65,8 +65,9 @@ _set_profile() {
         [ -n "$handler" ] && { echo custom > "$handler" 2>/dev/null || true; }
         return 0
     fi
-    # Solo valores que el hardware anuncia — rechaza cualquier otro
-    if ! _list_profiles | grep -qx -- "$profile"; then
+    # Solo valores que el hardware anuncia — rechaza cualquier otro. Comparación literal
+    # (-F): el argumento llega de un usuario sin privilegios vía sudoers.
+    if [[ ! "$profile" =~ ^[a-z-]+$ ]] || ! _list_profiles | grep -qxF -- "$profile"; then
         echo "Error: perfil inválido: '$profile'. Valores válidos: $(_list_profiles | tr '\n' ' ')custom, auto" >&2
         exit 1
     fi
@@ -75,8 +76,14 @@ _set_profile() {
 
 _set_pwm() {
     local pwm=$1
-    if [[ $pwm -lt 0 || $pwm -gt 255 ]]; then
+    # Validar el formato antes de cualquier comparación aritmética: [[ -lt ]] evalúa
+    # su operando como expresión y ejecutaría sustituciones como VAR[$(cmd)].
+    if [[ ! "$pwm" =~ ^[0-9]{1,3}$ ]] || (( 10#$pwm > 255 )); then
         echo "Error: PWM must be 0-255" >&2
+        exit 1
+    fi
+    if [[ -z "$HWMON_AWCC" ]]; then
+        echo "Error: no alienware_wmi hwmon (manual PWM unsupported)" >&2
         exit 1
     fi
     # Set custom profile first for manual control
