@@ -1,0 +1,14 @@
+{
+  "monitor": "DP-1",
+  "codec": "hevc",
+  "fps": 60,
+  "cfr": true,
+  "container": "mkv",
+  "audio": {
+    "system": false,
+    "mic": true,
+    "apps": [
+      "Brave"
+    ]
+  }
+}
