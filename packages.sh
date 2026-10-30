@@ -111,6 +111,7 @@ declare -A MAPPED_PKGS=(
   ["pactl"]="pipewire-pulse"     # audio: CC card profiles + bt-codec.sh
   ["wpctl"]="wireplumber"        # audio: volume fallback (OSD/Cava/fifo)
   ["pw-link"]="pipewire-utils"   # screenrecord.sh: per-source audio routing (pw-link, pw-dump)
+  ["jq"]="jq"                    # audio-route.sh: parsea pactl --format=json
 )
 
 # ── Packages with no binary — checked via systemd service ─────────────────────

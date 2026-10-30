@@ -45,6 +45,7 @@ Shell para compositor Wayland Quickshell con entorno de escritorio estilo Hyprla
 - **Modo juego/batería**: tarjeta "Game mode" en el Centro de Control (o `scripts/gamemode.sh toggle`) que quita gaps, rounding, sombras, blur y animaciones, y al apagarlo restaura los valores anteriores y el preset de animación
 - **Luz nocturna**: tocar el icono del slider de brillo en el Centro de Control (o `scripts/nightlight.sh toggle`) calienta la pantalla con hyprsunset; la elección se guarda en `config/nightlight` y se restaura al iniciar Quickshell. La tarjeta *Night light* abre un panel para encenderla y regular la temperatura (2500–6000 K, presets Warm/Medium/Soft); el valor se guarda en `config/nightlight-temperature` (por defecto 4000 K) y se aplica en vivo (`scripts/nightlight.sh temperature [K]`)
 - **Mezclador por app**: Centro de Control → Audio → *Aplicaciones* lista cada app que reproduce audio (nombre, lo que suena e ícono) con su volumen y mute, nativo vía PipeWire (sin pavucontrol); respeta el tope de 100%/150% del boost
+- **Salida por app (CLI)**: `scripts/audio-route.sh` lista los sinks y las apps activas y permite mandar cada app a un altavoz, audífonos o HDMI. `move <app> <sink>` rutea en caliente; `pin <app> <sink>` además lo deja persistente usando el estado nativo de WirePlumber (`node.stream.restore-target`), así la app nace siempre en ese sink; `pins` lista los ruteos guardados y `unpin <app>` los borra sin tocar volumen ni mute. No se escribe ningún `.conf` con nombres de dispositivo: si el sink guardado no existe, la app cae al default. Selecciona por nombre (`speaker`, `usb`, `hdmi`), nunca por índice: los índices de `pactl` y `wpctl` no coinciden
 - **Portapapeles**: Historial con cliphist
 - **Clima**: Integración con Open-Meteo API
 - **Calendario**: Vista de fecha
@@ -74,7 +75,7 @@ Ver `install.sh` para instrucciones completas.
 
 ## Dependencias
 
-Quickshell, Hyprland, hypridle, hyprsunset, cliphist+wl-clipboard, mpDris2 (MPRIS), PipeWire (audio nativo, con pactl/wpctl como fallback), NetworkManager, bluetoothctl/bluez, curl, Open-Meteo API.
+Quickshell, Hyprland, hypridle, hyprsunset, cliphist+wl-clipboard, mpDris2 (MPRIS), PipeWire (audio nativo, con pactl/wpctl como fallback), jq (parseo de `pactl --format=json` en `audio-route.sh`), NetworkManager, bluetoothctl/bluez, curl, Open-Meteo API.
 
 Las métricas de sistema (CPU, RAM, disco, red, ventilador) se leen de forma
 nativa vía QML `FileView` sobre `/proc` y `/sys` — ya no dependen de `dgop`
