@@ -10,6 +10,8 @@ QtObject {
 
     // Path sysfs (detectado por backlightPathProc)
     property string _backlightPath: ""
+    // False on machines without /sys/class/backlight (desktops): the CC hides the slider.
+    readonly property bool available: _backlightPath !== ""
     property int    _maxBrightness: 100
 
     // Detectar path del backlight Lazy: no corre al nacer — ControlCenter.refresh() lo dispara en la primera

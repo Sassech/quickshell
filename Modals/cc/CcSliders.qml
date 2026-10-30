@@ -13,6 +13,7 @@ Column {
     required property real micVolume
     required property bool micMuted
     required property int  brightness
+    property bool brightnessAvailable: true
     required property bool   nightLightOn
     required property string nightLightError
 
@@ -53,6 +54,7 @@ Column {
 
     // Slider brillo
     CcSlider {
+        visible:   root.brightnessAvailable
         value:     root.brightness
         minValue:  1
         maxValue:  100

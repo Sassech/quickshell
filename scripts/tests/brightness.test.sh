@@ -52,4 +52,11 @@ check "an unknown direction exits 2" test $? -eq 2
 bash "$SCRIPT" up 'x;rm' > /dev/null 2>&1
 check "a non-numeric step exits 2" test $? -eq 2
 
+# Desktop without a panel backlight: nothing printed (no OSD) and brightnessctl never runs.
+: > "$LOG"
+out=$(BACKLIGHT_DIR="$WORK/empty" bash "$SCRIPT" up 2>/dev/null); rc=$?
+check "without a backlight it exits 1" test "$rc" -eq 1
+check "without a backlight it prints nothing for the OSD" test -z "$out"
+check "without a backlight brightnessctl is never called" test ! -s "$LOG"
+
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

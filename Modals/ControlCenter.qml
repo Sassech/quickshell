@@ -303,6 +303,7 @@ PanelWindow {
                     micVolume:    root.micVolume
                     micMuted:     root.micMuted
                     brightness:   root.brightness
+                    brightnessAvailable: brightnessCtrl.available
                     nightLightOn:    nightLightCtrl.on
                     nightLightError: nightLightCtrl.error
                     onSetMasterVolume: v => root.setMasterVolume(v)
