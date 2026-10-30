@@ -595,7 +595,9 @@ cmd_unpin() {
         usage_error "unpin needs <app>, optional --no-reload"
     fi
     app="${args[0]}"
-    needle="${app,,}"
+    # Keys hold the value escaped by WirePlumber ("Music Player" -> "Music\sPlayer").
+    needle="$(state_escape "$app")"
+    needle="${needle,,}"
 
     if [[ -r "$STATE" ]]; then
         while IFS= read -r line || [[ -n "$line" ]]; do

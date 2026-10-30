@@ -187,6 +187,15 @@ check "unpin exits 0" test "$unpin_rc" -eq 0
 check "unpin removes the target" seed_has_no_target
 check "unpin keeps volume and mute" seed_keeps_fields
 
+# Case 6b: unpin matches app names with spaces (WirePlumber stores them as \s).
+printf '%s\n' '[stream-properties]' \
+    "Output/Audio:application.name:qs\\sroute\\sspaced={\"mute\":false, \"target\":\"${TARGET_NAME}\", \"volume\":0.750000}" \
+    > "$WORK/spaced"
+AUDIO_ROUTE_STATE="$WORK/spaced" bash "$SCRIPT" unpin "qs route spaced" --no-reload > /dev/null 2>&1
+check "unpin of an app name with spaces exits 0" test $? -eq 0
+check "unpin removes the target of the spaced name" \
+    test "$(sed -n 's/^Output[^=]*=//p' "$WORK/spaced" | jq -r 'has("target")' 2>/dev/null)" = false
+
 # Case 7: unpinning an unknown app fails.
 AUDIO_ROUTE_STATE="$SEED" bash "$SCRIPT" unpin qs-route-unknown --no-reload \
     > /dev/null 2>&1
