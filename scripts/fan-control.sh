@@ -2,18 +2,26 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-# Detectar hwmon dinámicamente — el número cambia entre boots
+# Detectar hwmon dinámicamente — el número cambia entre boots.
+# Los directorios se pueden sobreescribir para tests (scripts/tests/fan-control.test.sh).
+# Como root (regla sudoers de install.sh) nunca se aceptan rutas desde el entorno.
+if [[ $EUID -eq 0 ]]; then
+    unset FAN_HWMON_DIR FAN_PROFILE_CLASS_DIR FAN_ACPI_PROFILE
+fi
+HWMON_DIR="${FAN_HWMON_DIR:-/sys/class/hwmon}"
+PROFILE_CLASS_DIR="${FAN_PROFILE_CLASS_DIR:-/sys/class/platform-profile}"
+# Perfil agregado: lee/escribe todos los handlers a la vez (Dell tiene alienware-wmi y dell-pc).
+ACPI_PROFILE="${FAN_ACPI_PROFILE:-/sys/firmware/acpi/platform_profile}"
 HWMON_SMM=""
 HWMON_AWCC=""
-for _h in /sys/class/hwmon/hwmon*/; do
+for _h in "$HWMON_DIR"/hwmon*/; do
     [ -r "${_h}name" ] || continue
     _nm=$(< "${_h}name")
     case "$_nm" in
-        dell_smm) HWMON_SMM="${_h%/}" ;;
-        awcc)     HWMON_AWCC="${_h%/}" ;;
+        dell_smm)           HWMON_SMM="${_h%/}" ;;
+        awcc|alienware_wmi) HWMON_AWCC="${_h%/}" ;;
     esac
 done
-PLATFORM_PROFILE="/sys/class/platform-profile/platform-profile-0"
 
 _get_smm() {
     local key=$1
@@ -26,22 +34,43 @@ _get_awcc() {
 }
 
 _get_profile() {
-    [ -r "$PLATFORM_PROFILE/profile" ] && cat "$PLATFORM_PROFILE/profile" 2>/dev/null || echo ""
+    [ -r "$ACPI_PROFILE" ] && cat "$ACPI_PROFILE" 2>/dev/null || echo ""
+}
+
+# Perfiles que acepta el perfil agregado, uno por línea.
+_list_profiles() {
+    [ -r "${ACPI_PROFILE}_choices" ] || return 0
+    tr ' ' '\n' < "${ACPI_PROFILE}_choices" | grep -v '^$' || true
+}
+
+# "custom" no está en el agregado: solo lo soporta un handler concreto (alienware-wmi).
+_custom_profile_handler() {
+    local d
+    for d in "$PROFILE_CLASS_DIR"/*/; do
+        [ -r "${d}choices" ] || continue
+        if tr ' ' '\n' < "${d}choices" | grep -qx custom; then
+            echo "${d}profile"
+            return 0
+        fi
+    done
 }
 
 _set_profile() {
     local profile=$1
     # Normalizar "auto" → "balanced"
     [[ "$profile" == "auto" ]] && profile="balanced"
-    # Whitelist explícita — rechaza cualquier valor no conocido
-    case "$profile" in
-        balanced|performance|quiet|custom) ;;
-        *)
-            echo "Error: perfil inválido: '$profile'. Valores válidos: balanced, performance, quiet, custom, auto" >&2
-            exit 1
-            ;;
-    esac
-    echo "$profile" > "$PLATFORM_PROFILE/profile" 2>/dev/null || true
+    if [[ "$profile" == "custom" ]]; then
+        local handler
+        handler=$(_custom_profile_handler)
+        [ -n "$handler" ] && { echo custom > "$handler" 2>/dev/null || true; }
+        return 0
+    fi
+    # Solo valores que el hardware anuncia — rechaza cualquier otro
+    if ! _list_profiles | grep -qx -- "$profile"; then
+        echo "Error: perfil inválido: '$profile'. Valores válidos: $(_list_profiles | tr '\n' ' ')custom, auto" >&2
+        exit 1
+    fi
+    echo "$profile" > "$ACPI_PROFILE" 2>/dev/null || true
 }
 
 _set_pwm() {
@@ -51,7 +80,7 @@ _set_pwm() {
         exit 1
     fi
     # Set custom profile first for manual control
-    echo "custom" > "$PLATFORM_PROFILE/profile" 2>/dev/null || true
+    _set_profile custom
     # Write boost value via alienware_wmi
     echo "$pwm" > "$HWMON_AWCC/fan1_boost" 2>/dev/null || {
         echo "Error: Cannot write PWM" >&2
@@ -103,9 +132,7 @@ case "${1:-}" in
         ;;
     list_profiles)
         # Print available profile ids — one per line
-        echo "quiet"
-        echo "balanced"
-        echo "performance"
+        _list_profiles
         ;;
     set_auto)
         _set_profile "balanced"

@@ -872,7 +872,7 @@ QtObject {
 
     property FileView _platformProfileFile: FileView {
         id: platformProfileFile
-        path: "/sys/class/platform-profile/platform-profile-0/profile"
+        path: "/sys/firmware/acpi/platform_profile"   // aggregate of every handler, not an index
         onLoaded: data.fanProfile = text().trim()
     }
 
