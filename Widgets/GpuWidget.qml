@@ -13,6 +13,10 @@ Rectangle {
 
     property bool hasData: SysData.gpuAvailable
 
+    // Keep the GPU pollers running while the bar shows this widget.
+    Component.onCompleted: SysData.barGpuWidgets++
+    Component.onDestruction: SysData.barGpuWidgets--
+
     property color accentColor: {
         if (!hasData) return Theme.muted3
         if (SysData.gpuTemp >= 85) return Theme.error

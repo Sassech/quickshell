@@ -139,6 +139,9 @@ QtObject {
     // System Stats overlay visible gate: fan/GPU/disk-IO pollers solo si overlay visible.
     property bool anySysStatsVisible: false
 
+    // Bar GPU widget gate: one count per live GpuWidget (one per screen).
+    property int barGpuWidgets: 0
+
     // Energy — instant power (watts; -1 = unknown → UI "—").
     property real gpuPowerW: -1
 
@@ -998,7 +1001,7 @@ QtObject {
 
     property Process _nvidiaSmiProc: Process {
         id: nvidiaSmiProc
-        running: data._gpuBackend === "smi" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        running: data._gpuBackend === "smi" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible || data.barGpuWidgets > 0)
         command: ["nvidia-smi", "--loop=4",
                   "--query-gpu=utilization.gpu,temperature.gpu,name,memory.used,memory.total,power.draw,clocks.current.graphics",
                   "--format=csv,noheader,nounits"]
@@ -1023,7 +1026,7 @@ QtObject {
         interval: 4000
         repeat: true
         triggeredOnStart: true
-        running: data._gpuBackend === "sysfs" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible)
+        running: data._gpuBackend === "sysfs" && (data.anyCcVisible || data.anyEnergyVisible || data.anySysStatsVisible || data.barGpuWidgets > 0)
         onTriggered: data.fetchGpuSysfs()
     }
 
