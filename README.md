@@ -73,6 +73,11 @@ quickshell/
 
 Ver `install.sh` para instrucciones completas.
 
+En una instalación nueva el tema por defecto es **Catppuccin Mocha** con uno de sus wallpapers elegido al azar
+(`scripts/theme-default.sh`; requiere red para descargar el tema, si no queda matugen). El fondo, GTK, iconos y
+kitty se aplican en el primer arranque de Hyprland. Un tema ya elegido nunca se reemplaza. La paleta
+(`Components/Theme.qml`) y el estado de tema/fondo en `config/` son de cada máquina y no se versionan.
+
 ## Dependencias
 
 Quickshell, Hyprland, hypridle, hyprsunset, cliphist+wl-clipboard, mpDris2 (MPRIS), PipeWire (audio nativo, con pactl/wpctl como fallback), jq (parseo de `pactl --format=json` en `audio-route.sh`), NetworkManager, bluetoothctl/bluez, curl, Open-Meteo API.

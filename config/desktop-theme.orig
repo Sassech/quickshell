@@ -1,7 +1,0 @@
-gs:gtk-theme='Flat-Remix-GTK-Blue-Dark'
-gs:icon-theme='Flat-Remix-Blue-Dark'
-gs:cursor-theme='Bibata-Modern-Ice'
-gs:color-scheme='prefer-dark'
-hypr:active_border={ colors = { "rgba(89b4faff)" }, angle = 0 }
-hypr:inactive_border={ colors = { "rgba(585b70ff)" }, angle = 0 }
-hypr:rounding=10

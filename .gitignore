@@ -20,3 +20,7 @@ scripts/qs-helper/qs-helper
 NATIVE-AUDIT.md
 odd/
 config/.installed
+config/theme-source
+config/current-wallpaper
+config/wallpaper-monitors.json
+config/desktop-theme.orig

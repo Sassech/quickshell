@@ -85,6 +85,21 @@ runuser -u "$CURRENT_USER" -- bash -c '
     || warn "No se pudo crear el tooling QML (ver $LOG_FILE)."
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 0.7 Default theme — Catppuccin Mocha with a random wallpaper of its own
+# ─────────────────────────────────────────────────────────────────────────────
+# As the real user (the theme and palette belong to them). A theme already chosen is kept;
+# the first Hyprland start paints the wallpaper and applies GTK/kitty (wallpaper-set.sh --restore).
+echo ""
+info "▶ Preparando el tema por defecto (Catppuccin Mocha)..."
+# XDG_* cleared: an inherited XDG_CONFIG_HOME would theme another user's apps.
+if runuser -u "$CURRENT_USER" -- env -u XDG_CONFIG_HOME -u XDG_DATA_HOME HOME="$USER_HOME" \
+    bash "$SCRIPT_DIR/scripts/theme-default.sh" >> "$LOG_FILE" 2>&1; then
+    ok "Tema por defecto listo: $(tail -n 1 "$LOG_FILE")"
+else
+    warn "No se pudo preparar el tema por defecto (ver $LOG_FILE)."
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 1. sudoers rules for quickshell scripts
 # ─────────────────────────────────────────────────────────────────────────────
 echo ""
