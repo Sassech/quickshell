@@ -3,15 +3,17 @@
 # Each upstream theme is a git branch; only its theme folder and Source/ archives are kept.
 # See docs/HYDE-PORT.md §2 for the theme layout.
 #
-# Usage: hyde-theme.sh list | installed | fetch <theme> | path <theme>
+# Usage: hyde-theme.sh list | installed | previews | fetch <theme> | path <theme>
 #   <theme> is the upstream branch name, e.g. Catppuccin-Mocha. Exit 2 = usage error.
+#   previews  `<theme>\t<image>` per installed theme: the first image of its wallpapers/
+#             (case-insensitive name order). Themes without images are left out.
 set -euo pipefail
 
 REPO="${HYDE_THEMES_REPO:-https://github.com/HyDE-Project/hyde-themes.git}"
 THEMES_DIR="${HYDE_THEMES_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/quickshell/hyde-themes}"
 
 usage() {
-    echo "Usage: $0 list | installed | fetch <theme> | path <theme>" >&2
+    echo "Usage: $0 list | installed | previews | fetch <theme> | path <theme>" >&2
 }
 
 # Branch names only: blocks path traversal and option injection into git.
@@ -37,10 +39,33 @@ cmd_installed() {
     return 0
 }
 
+cmd_previews() {
+    local theme img
+    while IFS= read -r theme; do
+        # sed, not head: an early-closed pipe would fail the assignment under pipefail and set -e.
+        img="$( { find "$THEMES_DIR/$theme/wallpapers" -maxdepth 1 -type f \
+            \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' \) \
+            -printf '%f\n' 2> /dev/null || true; } | LC_ALL=C sort -f | sed -n 1p)"
+        [[ -n "$img" ]] && printf '%s\t%s\n' "$theme" "$THEMES_DIR/$theme/wallpapers/$img"
+    done < <(cmd_installed)
+    return 0
+}
+
 FETCH_TMP=""
 # `if`, not `&&`: under set -e a false test in the EXIT trap would replace the exit code.
 cleanup() { if [[ -n "$FETCH_TMP" ]]; then rm -rf "$FETCH_TMP"; fi; }
 trap cleanup EXIT
+
+# Not every theme uses wallpapers/ (Nordic-Blue ships walls/). Like HyDE's theme.patch.sh, every
+# image outside logo/ is a wallpaper: move them all into wallpapers/ and drop the emptied folders.
+gather_wallpapers() {
+    local dir="$1"
+    mkdir -p "$dir/wallpapers"
+    find "$dir" -mindepth 2 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' \) \
+        ! -path "$dir/logo/*" ! -path "$dir/wallpapers/*" -exec mv -f -t "$dir/wallpapers" {} +
+    find "$dir" -mindepth 1 -type d -empty -delete
+}
 
 # Shallow-clones one branch into a staging dir, then swaps it into place.
 cmd_fetch() {
@@ -65,6 +90,7 @@ cmd_fetch() {
 
     name="$(basename "${src[0]}")"
     mv "${src[0]}" "$FETCH_TMP/theme"
+    gather_wallpapers "$FETCH_TMP/theme"
     [[ -d "$FETCH_TMP/repo/Source" ]] && mv "$FETCH_TMP/repo/Source" "$FETCH_TMP/theme/Source"
     printf '%s\n' "$name" > "$FETCH_TMP/theme/.name"
 
@@ -92,6 +118,7 @@ cmd_path() {
 case "${1:-}" in
     list)      [[ $# -eq 1 ]] || { usage; exit 2; }; cmd_list ;;
     installed) [[ $# -eq 1 ]] || { usage; exit 2; }; cmd_installed ;;
+    previews)  [[ $# -eq 1 ]] || { usage; exit 2; }; cmd_previews ;;
     fetch|path)
         if [[ $# -ne 2 ]] || ! valid_name "$2"; then usage; exit 2; fi
         "cmd_$1" "$2"

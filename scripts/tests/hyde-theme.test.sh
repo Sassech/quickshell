@@ -18,17 +18,22 @@ REPO="$WORK/hyde-themes"
 git init -q -b main "$REPO"
 git -C "$REPO" commit -q --allow-empty -m init
 make_theme() {
-    local branch="$1" name="$2"
+    local branch="$1" name="$2" walls="${3:-wallpapers}"
     git -C "$REPO" switch -q --orphan "$branch"
     local dir="$REPO/Configs/.config/hyde/themes/$name"
-    mkdir -p "$dir/wallpapers" "$REPO/Source"
+    mkdir -p "$dir/$walls" "$REPO/Source"
     printf 'background #1E1E2E\n' > "$dir/kitty.theme"
-    printf 'wall' > "$dir/wallpapers/one.png"
+    printf 'wall' > "$dir/$walls/one.png"
     printf 'tar' > "$REPO/Source/Icon_Test.tar.gz"
     git -C "$REPO" add -A && git -C "$REPO" commit -q -m "$name"
 }
 make_theme "Catppuccin-Mocha" "Catppuccin Mocha"
 make_theme "Tokyo-Night" "Tokyo Night"
+# Nordic-Blue upstream ships walls/ plus a logo/ (logos are not wallpapers, as in HyDE's theme.patch.sh).
+make_theme "Nordic-Blue" "Nordic Blue" walls
+mkdir -p "$REPO/Configs/.config/hyde/themes/Nordic Blue/logo"
+printf 'logo' > "$REPO/Configs/.config/hyde/themes/Nordic Blue/logo/mark.png"
+git -C "$REPO" add -A && git -C "$REPO" commit -q -m "Nordic logo"
 git -C "$REPO" switch -q main
 
 export HYDE_THEMES_REPO="file://$REPO"
@@ -48,6 +53,13 @@ check "fetch installs wallpapers" test -f "$dest/wallpapers/one.png"
 check "fetch keeps Source archives" test -f "$dest/Source/Icon_Test.tar.gz"
 check "fetch records display name" grep -qx "Catppuccin Mocha" "$dest/.name"
 check "fetch leaves no .git" test ! -e "$dest/.git"
+
+bash "$SCRIPT" fetch Nordic-Blue > /dev/null 2>&1
+nordic="$HYDE_THEMES_DIR/Nordic-Blue"
+check "fetch gathers stray images into wallpapers/" test -f "$nordic/wallpapers/one.png"
+check "fetch drops the emptied walls/" test ! -e "$nordic/walls"
+check "fetch keeps logos out of wallpapers/" test -f "$nordic/logo/mark.png" -a ! -e "$nordic/wallpapers/mark.png"
+rm -rf "$nordic"
 
 out="$(bash "$SCRIPT" installed 2>&1)"
 check "installed lists fetched theme" grep -qx "Catppuccin-Mocha" <<< "$out"
@@ -77,6 +89,30 @@ check "rejects path-like names" test $? -eq 2
 
 bash "$SCRIPT" path Tokyo-Night > /dev/null 2>&1
 check "path of missing theme fails" test $? -ne 0
+
+# previews: first image (case-insensitive name order) of each installed theme; videos skipped.
+walls="$dest/wallpapers"
+printf 'v' > "$walls/0 clip.mp4"
+printf 'w' > "$walls/Alpha.JPG"
+out="$(bash "$SCRIPT" previews 2>&1)"
+check "previews exits 0" test $? -eq 0
+check "previews prints branch, tab and first image" \
+    test "$out" = "$(printf 'Catppuccin-Mocha\t%s' "$walls/Alpha.JPG")"
+rm -f "$walls"/*
+out="$(bash "$SCRIPT" previews 2>&1)"
+check "previews skips a theme without images" test -z "$out"
+# A theme with no wallpapers/ at all, listed before one that has images (Nordic-Blue upstream).
+rmdir "$walls"
+bash "$SCRIPT" fetch Tokyo-Night > /dev/null 2>&1
+out="$(bash "$SCRIPT" previews 2>&1)"
+check "previews survives a theme without wallpapers/" test $? -eq 0
+check "previews still lists the themes after it" \
+    test "$out" = "$(printf 'Tokyo-Night\t%s' "$HYDE_THEMES_DIR/Tokyo-Night/wallpapers/one.png")"
+rm -rf "$HYDE_THEMES_DIR/Tokyo-Night"
+HYDE_THEMES_DIR="$WORK/nothing" bash "$SCRIPT" previews > /dev/null 2>&1
+check "previews with no install dir exits 0" test $? -eq 0
+bash "$SCRIPT" previews extra > /dev/null 2>&1
+check "previews rejects arguments" test $? -eq 2
 
 bash "$SCRIPT" bogus > /dev/null 2>&1
 check "unknown command exits 2" test $? -eq 2
