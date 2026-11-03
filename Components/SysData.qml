@@ -721,18 +721,19 @@ QtObject {
         delegate: FileView {
             required property string modelData
             path: modelData
-            onLoaded: {
-                const khz = parseInt(text().trim()) || 0
-                const acc = data._cpuFreqRawValues
-                if (!Array.isArray(acc)) return   // guard: skip if array not yet ready
-                if (khz > 0) acc.push(khz)
-                // Last file loaded → compute average
-                if (acc.length === data._cpuFreqPaths.length) {
-                    const sum = acc.reduce((a, b) => a + b, 0)
-                    data.cpuAvgFreqMhz = Math.round((sum / acc.length) / 1000)
-                    acc.splice(0)   // vaciar sin reasignar — evita undefined en delegates concurrentes
-                }
-            }
+            // Unqualified: inside a FileView, `data` resolves to FileView.data(), not the root id.
+            onLoaded: _addCpuFreqSample(parseInt(text().trim()) || 0)
+        }
+    }
+
+    // Last core loaded → average.
+    function _addCpuFreqSample(khz) {
+        const acc = data._cpuFreqRawValues
+        if (khz > 0) acc.push(khz)
+        if (acc.length === data._cpuFreqPaths.length) {
+            const sum = acc.reduce((a, b) => a + b, 0)
+            data.cpuAvgFreqMhz = Math.round((sum / acc.length) / 1000)
+            acc.splice(0)   // vaciar sin reasignar
         }
     }
 

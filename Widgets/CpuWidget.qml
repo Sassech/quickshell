@@ -6,7 +6,7 @@ Rectangle {
 
     signal clicked()
 
-    implicitWidth: 104
+    implicitWidth: 146
     implicitHeight: 24
     radius: Theme.radiusSmall
     color: mouseArea.containsMouse ? Theme.chipHover : "transparent"
@@ -50,6 +50,17 @@ Rectangle {
             font.pixelSize: 10
             color: Theme.muted1
             width: 30
+            horizontalAlignment: Text.AlignRight
+        }
+
+        Text {
+            visible: SysData.cpuAvailable && SysData.cpuAvgFreqMhz > 0
+            anchors.verticalCenter: parent.verticalCenter
+            text: (SysData.cpuAvgFreqMhz / 1000).toFixed(1) + "GHz"
+            font.pixelSize: 10
+            font.family: "monospace"
+            color: Theme.muted1
+            width: 40
             horizontalAlignment: Text.AlignRight
         }
     }
