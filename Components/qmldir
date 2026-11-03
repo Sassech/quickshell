@@ -16,3 +16,5 @@ BarIsland 1.0 BarIsland.qml
 BottomBar 1.0 BottomBar.qml
 TopBar 1.0 TopBar.qml
 ToggleSwitch 1.0 ToggleSwitch.qml
+QuadTile 1.0 QuadTile.qml
+TileGrid 1.0 TileGrid.qml

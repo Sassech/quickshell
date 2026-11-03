@@ -10,11 +10,14 @@ import "../Components"
 // ThemePickerModal — elige el origen de la paleta: el fondo de pantalla (matugen) o un tema HyDE.
 // Lista los temas instalados y los disponibles en hyde-themes (requiere red); aplicar uno lo descarga
 // si falta y regenera Theme.qml vía theme-set.sh. La shell recarga sola al cambiar Theme.qml.
+// Tarjetas "quad" como el selector de HyDE (theme.select.sh): wallpaper del tema a la izquierda,
+// nombre a la derecha, separados por un corte diagonal.
 QmModalBase {
     id: root
 
-    cardWidth: 380
-    cardHeight: col.implicitHeight + 2 * Theme.spacingLarge
+    cardWidth: 980
+    cardFixedHeight: 640
+    cardHeightFactor: 0.8
     cardRadius: Theme.radiusLarge
     cardBorderColor: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
     focusCard: true
@@ -24,19 +27,24 @@ QmModalBase {
     property string current: ""
     property var installed: []
     property var available: []
+    property var previews: ({})      // rama -> primera imagen de su wallpapers/
+    property string wallpaper: ""    // fondo actual de esta pantalla (tarjeta de matugen)
     property bool listing: false
     property string applying: ""     // nombre en curso ("matugen" o rama), "" si nada
     property string error: ""
 
-    readonly property var themes: {
+    // "matugen" first, then every theme (installed or remote) by name.
+    readonly property var entries: {
         const all = root.installed.concat(root.available.filter(n => root.installed.indexOf(n) < 0))
-        return all.sort((a, b) => a.localeCompare(b))
+        return ["matugen"].concat(all.sort((a, b) => a.localeCompare(b)))
     }
 
     function refresh() {
         root.error = ""
         currentProc.running = true
         installedProc.running = true
+        previewProc.running = true
+        monitorsFile.reload()
         if (root.available.length === 0) {
             root.listing = true
             remoteProc.running = true
@@ -52,12 +60,37 @@ QmModalBase {
         applyProc.running = true
     }
 
-    onVisibleChanged: if (visible) refresh()
+    function applyAt(index) {
+        const name = root.entries[index]
+        if (name !== undefined && !root.isActive(name)) root.apply(name)
+    }
+
+    function isActive(name) {
+        return name === "matugen" ? root.current === "matugen" : root.current === "hyde:" + name
+    }
+
+    // Keyboard selection starts on the active theme.
+    function focusActive() {
+        const idx = root.entries.findIndex(n => root.isActive(n))
+        if (idx >= 0) grid.currentIndex = idx
+        grid.positionViewAtIndex(Math.max(idx, 0), GridView.Contain)
+    }
+
+    // The active theme may arrive before the list that contains it.
+    onEntriesChanged: if (visible) focusActive()
+
+    onVisibleChanged: if (visible) {
+        refresh()
+        Qt.callLater(() => grid.forceActiveFocus())
+    }
 
     LineProcess {
         id: currentProc
         command: ["bash", Paths.scripts + "/theme-set.sh", "current"]
-        onLines: arr => root.current = arr.length ? arr[0] : "matugen"
+        onLines: arr => {
+            root.current = arr.length ? arr[0] : "matugen"
+            root.focusActive()
+        }
     }
     LineProcess {
         id: installedProc
@@ -65,11 +98,40 @@ QmModalBase {
         onLines: arr => root.installed = arr
     }
     LineProcess {
+        id: previewProc
+        command: ["bash", Paths.scripts + "/hyde-theme.sh", "previews"]
+        onLines: arr => {
+            const map = {}
+            for (const line of arr) {
+                const tab = line.indexOf("\t")
+                if (tab > 0) map[line.slice(0, tab)] = line.slice(tab + 1)
+            }
+            root.previews = map
+        }
+    }
+    LineProcess {
         id: remoteProc
         command: ["bash", Paths.scripts + "/hyde-theme.sh", "list"]
         onLines: arr => {
             root.available = arr
             root.listing = false
+        }
+    }
+    FileView {
+        id: monitorsFile
+        path: Paths.config + "/wallpaper-monitors.json"
+        onLoaded: {
+            try {
+                const perMonitor = JSON.parse(text())
+                const out = root.screen ? root.screen.name : ""
+                const path = (out && perMonitor[out]) ? perMonitor[out] : ""
+                // Image cannot decode a video: use the frame wallpaper-set.sh (extract_frame) left for it.
+                root.wallpaper = /\.(mp4|webm|mkv|mov)$/i.test(path)
+                    ? "/tmp/qs-wallpaper-thumbs/" + path.replace(/\//g, "_").replace(/ /g, "_") + ".jpg"
+                    : path
+            } catch (e) {
+                root.wallpaper = ""
+            }
         }
     }
     Process {
@@ -88,149 +150,88 @@ QmModalBase {
     }
 
     ColumnLayout {
-        id: col
-        anchors {
-            top:    parent.top
-            left:   parent.left
-            right:  parent.right
-            margins: Theme.spacingLarge
-        }
-        spacing: Theme.spacingSmall
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: Theme.spacingLarge
 
-        Text {
-            text: "Tema"
-            font.pixelSize: 16
-            font.weight: Font.DemiBold
-            color: Theme.text
-        }
-        Text {
-            text: "Colores del fondo de pantalla o de un tema HyDE"
-            font.pixelSize: Theme.fontSizeMedium
-            color: Theme.muted2
-        }
-
-        Rectangle {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: Theme.spacing
-            Layout.bottomMargin: 2
-            implicitHeight: 1
-            color: Theme.surface2
-        }
-
-        ThemeRow {
-            name: "matugen"
-            label: "Fondo de pantalla"
-            detail: "Material You desde el wallpaper (matugen)"
-            icon: "󰸉"   // nf-md-image
-        }
-
-        Flickable {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(themeCol.implicitHeight, 360)
-            contentHeight: themeCol.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
+            spacing: Theme.spacing
 
             ColumnLayout {
-                id: themeCol
-                width: parent.width
+                Layout.fillWidth: true
                 spacing: 2
-
-                Repeater {
-                    model: root.themes
-                    delegate: ThemeRow {
-                        required property string modelData
-                        name: modelData
-                        label: modelData.replace(/-/g, " ")
-                        detail: root.installed.indexOf(modelData) >= 0 ? "Instalado" : "Se descarga al aplicar"
-                        icon: "󰏘"   // nf-md-palette
-                    }
+                Text {
+                    text: "Temas"
+                    font.pixelSize: Theme.fontSizeXl
+                    font.weight: Font.DemiBold
+                    color: Theme.text
                 }
+                Text {
+                    text: "Colores del fondo de pantalla o de un tema HyDE"
+                    font.pixelSize: Theme.fontSizeMedium
+                    color: Theme.muted2
+                }
+            }
+            Text {
+                Layout.alignment: Qt.AlignBottom
+                text: root.listing ? "Buscando en hyde-themes..."
+                                   : (root.entries.length - 1) + " temas · " + root.installed.length + " instalados"
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.muted3
             }
         }
 
+        TileGrid {
+            id: grid
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            model: root.entries
+            delegate: QuadTile {
+                id: tile
+                required property string modelData
+                required property int index
+
+                readonly property bool isMatugen: modelData === "matugen"
+                readonly property bool installed: isMatugen || root.installed.indexOf(modelData) >= 0
+                readonly property string image: isMatugen ? root.wallpaper : (root.previews[modelData] || "")
+
+                source: image !== "" ? "file://" + image : ""
+                placeholderIcon: isMatugen ? "󰸉" : (installed ? "󰏘" : "󰇚")
+                title: isMatugen ? "Fondo de pantalla" : modelData.replace(/-/g, " ")
+                active: root.isActive(modelData)
+                selected: GridView.isCurrentItem && grid.activeFocus
+                busy: root.applying === modelData
+                busyText: installed ? "Aplicando..." : "Descargando..."
+                subtitle: active ? "󰄬  Activo"
+                        : isMatugen ? "Material You"
+                        : installed ? "Instalado"
+                        : "Sin descargar"
+                onClicked: {
+                    grid.currentIndex = tile.index
+                    root.applyAt(tile.index)
+                }
+            }
+
+            Keys.onReturnPressed: root.applyAt(grid.currentIndex)
+            Keys.onEnterPressed: root.applyAt(grid.currentIndex)
+        }
+
         Text {
             Layout.fillWidth: true
-            visible: root.listing || root.error !== ""
-            text: root.error !== "" ? root.error : "Buscando temas en hyde-themes..."
+            visible: root.error !== ""
+            text: root.error
             font.pixelSize: Theme.fontSizeSmall
-            color: root.error !== "" ? Theme.error : Theme.muted2
+            color: Theme.error
             wrapMode: Text.Wrap
         }
 
         Text {
             Layout.fillWidth: true
-            Layout.topMargin: 6
-            text: "Se cierra con la misma tecla / ESC"
+            text: "Flechas para moverte · Enter aplica · Esc o la misma tecla cierra"
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.muted3
             horizontalAlignment: Text.AlignHCenter
-        }
-    }
-
-    // Fila seleccionable: activa si coincide con config/theme-source.
-    component ThemeRow: Rectangle {
-        id: row
-        property string name
-        property string label
-        property string detail
-        property string icon
-        readonly property bool active: name === "matugen" ? root.current === "matugen"
-                                                          : root.current === "hyde:" + name
-        readonly property bool busy: root.applying === name
-
-        Layout.fillWidth: true
-        implicitHeight: 44
-        radius: Theme.radius
-        color: row.active ? Theme.accentSurface : (area.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: 120 } }
-
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: root.applying === "" ? Qt.PointingHandCursor : Qt.BusyCursor
-            onClicked: if (!row.active) root.apply(row.name)
-        }
-
-        RowLayout {
-            anchors {
-                fill: parent
-                leftMargin: Theme.spacingLarge
-                rightMargin: Theme.spacingLarge
-            }
-            spacing: 10
-
-            Text {
-                text: row.icon
-                font.pixelSize: 18
-                color: row.active ? Theme.accent : Theme.muted1
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Text {
-                    Layout.fillWidth: true
-                    text: row.label
-                    font.pixelSize: Theme.fontSizeMedium
-                    font.weight: Font.DemiBold
-                    color: Theme.text
-                    elide: Text.ElideRight
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: row.busy ? "Aplicando..." : row.detail
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.muted2
-                    elide: Text.ElideRight
-                }
-            }
-            Text {
-                visible: row.active
-                text: "󰄬"   // nf-md-check
-                font.pixelSize: 16
-                color: Theme.accent
-            }
         }
     }
 }
