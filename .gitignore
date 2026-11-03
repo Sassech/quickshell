@@ -25,3 +25,10 @@ config/current-wallpaper
 config/wallpaper-monitors.json
 config/desktop-theme.orig
 config/wallpaper-config.json
+config/dnd-state.json
+config/idle-state.json
+config/nightlight
+config/preferences.json
+config/recorder.json
+config/overlays-state.json
+config/app-theme/
