@@ -25,9 +25,9 @@ QmModalBase {
 
     // Cada tab: { id, label, path, type }
     // type === "folder" | "search"
-    // La tab "search" es siempre la última y no tiene X
+    // La tab "search" es siempre la última y no tiene X. Sin carpetas predefinidas: el usuario agrega las
+    // suyas con "+" (el tab del tema HyDE activo aparece solo).
     property var _tabs: [
-        { id: "folder-0", label: "Imágenes", path: "~/Imágenes", type: "folder" },
         { id: "search",   label: "Buscar online",    path: "",           type: "search"  }
     ]
     property int _activeTab: 0
@@ -63,7 +63,10 @@ QmModalBase {
     // Reaplica el tab de tema conservando el tab activo (por id; el de tema sigue al tema nuevo).
     function _syncThemeTab() {
         var activeId = _tabs[_activeTab] ? _tabs[_activeTab].id : ""
+        var hadTheme = _tabs.some(function(t) { return t.theme })
         var next = _withThemeTab(_tabs)
+        // Sin carpetas propias se abre en "search": el tab del tema recién aparecido es mejor inicio.
+        if (activeId === "search" && !hadTheme) activeId = "theme"
         var idx = 0
         for (var i = 0; i < next.length; i++) {
             if (next[i].id === activeId) { idx = i; break }
@@ -173,7 +176,7 @@ QmModalBase {
             try {
                 var cfg = JSON.parse(text())
                 // Cargar tabs desde folders[] si existe
-                if (Array.isArray(cfg.folders) && cfg.folders.length > 0) {
+                if (Array.isArray(cfg.folders)) {
                     var loaded = []
                     for (var i = 0; i < cfg.folders.length; i++) {
                         var p = cfg.folders[i]
@@ -333,7 +336,7 @@ QmModalBase {
             }
         }
         // El campo folder (retrocompat) es el primero
-        var primaryFolder = folderPaths.length > 0 ? folderPaths[0] : "~/Imágenes"
+        var primaryFolder = folderPaths.length > 0 ? folderPaths[0] : ""
         wallpaperConfigFile.setText(JSON.stringify({
             folder: primaryFolder,
             folders: folderPaths,
@@ -746,7 +749,6 @@ QmModalBase {
 
                             Rectangle {
                                 visible: !tabItem.isSearch && !tabItem.isTheme && tabItem.isHovered
-                                    && root._tabs.filter(function(t) { return t.type === "folder" && !t.theme }).length > 1
                                 width: 16; height: 16; radius: 4
                                 color: closeFolderMa.containsMouse ? Theme.error : "transparent"
                                 Behavior on color { ColorAnimation { duration: 80 } }

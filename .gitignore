@@ -24,3 +24,4 @@ config/theme-source
 config/current-wallpaper
 config/wallpaper-monitors.json
 config/desktop-theme.orig
+config/wallpaper-config.json
