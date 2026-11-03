@@ -9,7 +9,7 @@ import "../Components"
 QmModalBase {
     id: root
 
-    cardWidth: 780
+    cardWidth: 980
     cardFixedHeight: 660
     cardHeightFactor: 0.86
     cardRadius: 16
@@ -35,6 +35,70 @@ QmModalBase {
     // Caché en memoria de items ya cargados por carpeta (path -> items[]). Se llena por el preload masivo (wallpaper-multi --daemon) y por cada
     // carga individual, para que reactivar un tab ya visitado sea instantáneo.
     property var _folderCache: ({})
+
+    // Wallpapers del tema HyDE activo: tab `theme: true` antes de "Buscar online". Se recalcula al abrir
+    // (cambia con el tema) y nunca se guarda en wallpaper-config.json.
+    property string _themeName: ""       // rama activa ("" con matugen)
+    property var    _themePreviews: ({}) // rama -> primera imagen (hyde-theme.sh previews)
+
+    function _themeTab() {
+        var img = _themeName !== "" ? _themePreviews[_themeName] : undefined
+        if (!img) return null
+        return { id: "theme", label: _themeName.replace(/-/g, " "), path: img.slice(0, img.lastIndexOf("/")),
+                 type: "folder", theme: true }
+    }
+
+    // tabs sin el tab de tema previo, con el actual (si hay) justo antes de "search".
+    function _withThemeTab(tabs) {
+        var out = []
+        var themeTab = _themeTab()
+        for (var i = 0; i < tabs.length; i++) {
+            if (tabs[i].theme) continue
+            if (tabs[i].type === "search" && themeTab) out.push(themeTab)
+            out.push(tabs[i])
+        }
+        return out
+    }
+
+    // Reaplica el tab de tema conservando el tab activo (por id; el de tema sigue al tema nuevo).
+    function _syncThemeTab() {
+        var activeId = _tabs[_activeTab] ? _tabs[_activeTab].id : ""
+        var next = _withThemeTab(_tabs)
+        var idx = 0
+        for (var i = 0; i < next.length; i++) {
+            if (next[i].id === activeId) { idx = i; break }
+        }
+        var changed = JSON.stringify(next) !== JSON.stringify(_tabs)
+        _tabs = next
+        _activeTab = idx
+        if (changed && visible) {
+            loadImages()
+            _preloadAllFolders()
+        }
+    }
+
+    LineProcess {
+        id: themeSourceProc
+        command: ["bash", Paths.scripts + "/theme-set.sh", "current"]
+        onLines: arr => {
+            var src = String(arr.length ? arr[0] : "")
+            root._themeName = src.indexOf("hyde:") === 0 ? src.slice(5) : ""
+            root._syncThemeTab()
+        }
+    }
+    LineProcess {
+        id: themePreviewProc
+        command: ["bash", Paths.scripts + "/hyde-theme.sh", "previews"]
+        onLines: arr => {
+            var map = {}
+            for (var i = 0; i < arr.length; i++) {
+                var tab = arr[i].indexOf("\t")
+                if (tab > 0) map[arr[i].slice(0, tab)] = arr[i].slice(tab + 1)
+            }
+            root._themePreviews = map
+            root._syncThemeTab()
+        }
+    }
 
     // Daemon JSON-lines (wallpaper-multi --daemon) Cada request lleva id = path de la carpeta; la respuesta replica ese id y escribe directo al _folderCache (sin depender
     // del orden de llegada). El daemon mantiene el listado por carpeta en memoria (invalidación por mtime del directorio) y reutiliza los thumbnails ya generados en disco.
@@ -87,13 +151,13 @@ QmModalBase {
         var newId = "folder-" + Date.now()
         var newTabs = []
         for (var i = 0; i < _tabs.length; i++) {
-            if (_tabs[i].type !== "search") newTabs.push(_tabs[i])
+            if (_tabs[i].type !== "search" && !_tabs[i].theme) newTabs.push(_tabs[i])
         }
         newTabs.push({ id: newId, label: label, path: path, type: "folder" })
         newTabs.push({ id: "search", label: "Buscar online", path: "", type: "search" })
-        _tabs = newTabs
-        // Activar el nuevo tab de carpeta (último antes de search)
-        _activeTab = _tabs.length - 2
+        _tabs = _withThemeTab(newTabs)
+        // Activar el nuevo tab de carpeta (antes del de tema y de search)
+        _activeTab = newTabs.length - 2
         _saveFolderConfig()
         loadImages()
     }
@@ -119,15 +183,15 @@ QmModalBase {
                         loaded.push({ id: "folder-" + i, label: lbl, path: p, type: "folder" })
                     }
                     loaded.push({ id: "search", label: "Buscar online", path: "", type: "search" })
-                    root._tabs = loaded
+                    root._tabs = root._withThemeTab(loaded)
                     root._activeTab = 0
                 } else if (cfg.folder) {
                     // Retrocompat: campo folder único
                     var singleLabel = cfg.folder.split("/").pop() || cfg.folder
-                    root._tabs = [
+                    root._tabs = root._withThemeTab([
                         { id: "folder-0", label: singleLabel, path: cfg.folder, type: "folder" },
                         { id: "search", label: "Buscar online", path: "", type: "search" }
-                    ]
+                    ])
                     root._activeTab = 0
                 }
             } catch(e) {}
@@ -153,6 +217,8 @@ QmModalBase {
         }
         if (visible) {
             _preloadAllFolders()
+            themeSourceProc.running = true
+            themePreviewProc.running = true
         }
     }
 
@@ -261,7 +327,7 @@ QmModalBase {
         var folderPaths = []
         var folderLabels = {}
         for (var i = 0; i < _tabs.length; i++) {
-            if (_tabs[i].type === "folder") {
+            if (_tabs[i].type === "folder" && !_tabs[i].theme) {
                 folderPaths.push(_tabs[i].path)
                 folderLabels[_tabs[i].path] = _tabs[i].label
             }
@@ -587,6 +653,7 @@ QmModalBase {
 
                         property bool isActive:  index === root._activeTab
                         property bool isSearch:  modelData.type === "search"
+                        property bool isTheme:   modelData.theme === true
                         // The close button sits above tabItemMa, so hovering it must keep the tab hovered.
                         property bool isHovered: tabItemMa.containsMouse || closeFolderMa.containsMouse
 
@@ -608,6 +675,15 @@ QmModalBase {
                             // the clicks meant for the close button and the rename field.
                             z: 1
 
+                            // Ícono paleta para el tab del tema activo
+                            Text {
+                                visible: tabItem.isTheme
+                                text: "󰏘"
+                                font.pixelSize: 13
+                                color: tabItem.isActive ? Theme.accent2 : Theme.muted3
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
                             // Ícono lupa para search
                             Text {
                                 visible: tabItem.isSearch
@@ -623,7 +699,7 @@ QmModalBase {
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 // Modo renombrar: solo para tab de carpeta activa
-                                property bool renaming: !tabItem.isSearch &&
+                                property bool renaming: !tabItem.isSearch && !tabItem.isTheme &&
                                     tabItem.isActive &&
                                     root._renamingIndex === tabItem.index
 
@@ -669,7 +745,8 @@ QmModalBase {
                             }
 
                             Rectangle {
-                                visible: !tabItem.isSearch && tabItem.isHovered && root._tabs.filter(function(t) { return t.type === "folder" }).length > 1
+                                visible: !tabItem.isSearch && !tabItem.isTheme && tabItem.isHovered
+                                    && root._tabs.filter(function(t) { return t.type === "folder" && !t.theme }).length > 1
                                 width: 16; height: 16; radius: 4
                                 color: closeFolderMa.containsMouse ? Theme.error : "transparent"
                                 Behavior on color { ColorAnimation { duration: 80 } }
@@ -722,7 +799,7 @@ QmModalBase {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onDoubleClicked: {
-                                if (!tabItem.isSearch && tabItem.isActive && root._renamingIndex < 0) {
+                                if (!tabItem.isSearch && !tabItem.isTheme && tabItem.isActive && root._renamingIndex < 0) {
                                     root._renameValue = tabItem.modelData.label
                                     root._renamingIndex = tabItem.index
                                 }
@@ -847,142 +924,29 @@ QmModalBase {
                         }
                     }
 
-                    GridView {
+                    TileGrid {
                         id: gridView
                         anchors.fill: parent
                         visible: imageModel.count > 0
                         model: imageModel
-                        clip: true
                         reuseItems: true
 
-                        cellWidth:  Math.floor(gridView.width / 3)
-                        cellHeight: 158
-
-                        ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
-                            contentItem: Rectangle {
-                                implicitWidth: 4; radius: 2; color: Theme.surface3
-                            }
-                        }
-
-                        delegate: Item {
+                        delegate: QuadTile {
                             id: wpCell
-                            width:  GridView.view.cellWidth
-                            height: GridView.view.cellHeight
+                            required property var model
 
-                            required property var   model
-                            required property int   index
-
-                            property bool isActive: root.currentWallpaper === wpCell.model.path
-
-                            ListView.onPooled:  { thumb.source = "" }
-                            ListView.onReused:  { thumb.source = wpCell.model.thumb !== "" ? ("file://" + wpCell.model.thumb) : "" }
-
-                            Rectangle {
-                                id: cellBg
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                radius: 10
-                                color: cellMa.containsMouse ? Theme.surface2 : Theme.cardBg3
-                                border.color: wpCell.isActive ? Theme.accent2 : (cellMa.containsMouse ? Theme.surface3 : Theme.surface2)
-                                border.width: wpCell.isActive ? 2 : 1
-                                clip: true
-                                Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                                Image {
-                                    id: thumb
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 120
-                                    source: wpCell.model.thumb !== "" ? ("file://" + wpCell.model.thumb) : ""
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: true
-                                    smooth: true
-                                    clip: true
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        color: Theme.cardBg3
-                                        visible: thumb.status !== Image.Ready
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: "󰋯"
-                                            font.pixelSize: 28
-                                            color: Theme.surface2
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    anchors.bottom: parent.bottom
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.margins: 6
-                                    anchors.bottomMargin: 4
-                                    height: 30
-                                    text: wpCell.model.name
-                                    font.pixelSize: 10
-                                    color: Theme.muted1
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                Rectangle {
-                                    visible: wpCell.isActive
-                                    anchors.top: parent.top
-                                    anchors.right: parent.right
-                                    anchors.margins: 6
-                                    width: 22; height: 22; radius: 11
-                                    color: Theme.accent2
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰄬"
-                                        font.pixelSize: 12
-                                        color: Theme.cardBg3
-                                    }
-                                }
-
-                                Rectangle {
-                                    visible: wpCell.model.type === "video"
-                                    anchors.bottom: parent.bottom
-                                    anchors.right: parent.right
-                                    anchors.margins: 6
-                                    width: 22; height: 22; radius: 11
-                                    color: Theme.cardBg3
-                                    border.color: Theme.accent2
-                                    border.width: 1
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰐊"
-                                        font.pixelSize: 11
-                                        color: Theme.accent2
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.fill: thumb
-                                    color: Theme.hover2
-                                    visible: cellMa.containsMouse && !wpCell.isActive
-                                    radius: parent.radius
-                                    Behavior on opacity { NumberAnimation { duration: 100 } }
-                                }
-                            }
-
-                            MouseArea {
-                                id: cellMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    setProc.pending = wpCell.model.path
-                                    var outName = root.screen ? root.screen.name : ""
-                                    var cmd = ["bash", Paths.scripts + "/wallpaper-set.sh", wpCell.model.path]
-                                    if (outName) cmd.push(outName)
-                                    setProc.command = cmd
-                                    setProc.running = true
-                                }
+                            source: model.thumb !== "" ? "file://" + model.thumb : ""
+                            title: model.name
+                            active: root.currentWallpaper === model.path
+                            subtitle: active ? "󰄬  Actual" : (model.type === "video" ? "Video" : "")
+                            badge: model.type === "video" ? "󰐊" : ""
+                            onClicked: {
+                                setProc.pending = wpCell.model.path
+                                var outName = root.screen ? root.screen.name : ""
+                                var cmd = ["bash", Paths.scripts + "/wallpaper-set.sh", wpCell.model.path]
+                                if (outName) cmd.push(outName)
+                                setProc.command = cmd
+                                setProc.running = true
                             }
                         }
                     }
@@ -1095,12 +1059,11 @@ QmModalBase {
                         }
                     }
 
-                    GridView {
+                    TileGrid {
                         id: searchGrid
                         anchors.fill: parent
                         visible: resultsModel.count > 0
                         model: resultsModel
-                        clip: true
                         reuseItems: true
 
                         // Paginación: al llegar al final pide la página siguiente.
@@ -1109,136 +1072,18 @@ QmModalBase {
                             if (searchGrid.atYEnd) root._loadMoreResults()
                         }
 
-                        cellWidth: Math.floor(searchGrid.width / 3)
-                        cellHeight: Math.floor(searchGrid.width / 3 * 0.72)
-
-                        ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
-                            contentItem: Rectangle {
-                                implicitWidth: 4; radius: 2; color: Theme.surface3
-                            }
-                        }
-
-                        delegate: Item {
+                        delegate: QuadTile {
                             id: bingCell
-                            width:  GridView.view.cellWidth
-                            height: GridView.view.cellHeight
-
                             required property var model
-                            required property int index
 
-                            ListView.onPooled:  { bingThumb.source = "" }
-                            ListView.onReused:  { bingThumb.source = bingCell.model.thumb }
-
-                            Rectangle {
-                                id: bingCellBg
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                radius: 10
-                                color: bingCellMa.containsMouse ? Theme.surface2 : Theme.cardBg3
-                                border.color: bingCellMa.containsMouse ? Theme.surface3 : Theme.surface2
-                                border.width: 1
-                                clip: true
-                                Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                                Image {
-                                    id: bingThumb
-                                    anchors.fill: parent
-                                    source: bingCell.model.thumb
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: true
-                                    smooth: true
-                                    clip: true
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        color: Theme.cardBg3
-                                        visible: bingThumb.status !== Image.Ready
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: "󰉏"
-                                            font.pixelSize: 28
-                                            color: Theme.surface2
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 26
-                                    color: Theme.scrim
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: bingCell.model.width + "x" + bingCell.model.height
-                                            font.pixelSize: 10
-                                            color: Theme.muted2
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 16
-                                            radius: 8
-                                            color: bingCell.model.res === "4K" ? Theme.accent : Theme.surface3
-                                            Text {
-                                                anchors.centerIn: parent
-                                                text: bingCell.model.res
-                                                font.pixelSize: 9
-                                                font.weight: Font.DemiBold
-                                                color: bingCell.model.res === "4K" ? Theme.cardBg3 : Theme.muted2
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 10
-                                    color: Theme.scrim
-                                    visible: bingCell.model.id === root._busyId
-
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: "󰔟"
-                                            font.pixelSize: 22
-                                            color: Theme.accent2
-                                            RotationAnimation on rotation {
-                                                running: bingCell.model.id === root._busyId
-                                                from: 0; to: 360
-                                                duration: 1000
-                                                loops: Animation.Infinite
-                                            }
-                                        }
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            text: root._searchStatus
-                                            font.pixelSize: 10
-                                            color: Theme.muted2
-                                        }
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: bingCellMa
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.download(bingCell.model)
-                            }
+                            source: model.thumb
+                            placeholderIcon: "󰉏"
+                            title: model.width + "×" + model.height
+                            subtitle: model.res
+                            active: model.res === "4K"
+                            busy: model.id === root._busyId
+                            busyText: root._searchStatus
+                            onClicked: root.download(bingCell.model)
                         }
                     }
 
