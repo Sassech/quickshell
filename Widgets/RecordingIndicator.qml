@@ -16,8 +16,9 @@ Rectangle {
     property string micState: ""
 
     visible: recording
-    width:   visible ? recRow.implicitWidth + 12 : 0
-    height:  24
+    // BarIsland lays widgets out with a RowLayout, which reads implicit sizes, not width.
+    implicitWidth:  visible ? recRow.implicitWidth + 12 : 0
+    implicitHeight: 24
     radius:  Theme.radiusSmall
     color:   stopArea.containsMouse ? Theme.chipHover : "transparent"
 
