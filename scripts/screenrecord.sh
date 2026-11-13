@@ -2,6 +2,8 @@
 # screenrecord.sh — grabación de pantalla con wf-recorder (+ slurp para región)
 # Uso: screenrecord.sh start [region|fullscreen|active] | stop | toggle [modo] | status
 #      screenrecord.sh mic toggle|status
+#   Encoder: NVENC on the NVIDIA dGPU when the proprietary driver is loaded;
+#   otherwise VAAPI on the iGPU render node (QS_RECORDER_DRI).
 #   Los ajustes (codec, fps/CFR, monitor, contenedor, fuentes de audio) salen de
 #   config/recorder.json; el modal los edita y los atajos graban con lo guardado.
 #   El estado (pid y archivo) vive en $XDG_RUNTIME_DIR/qs-screenrecord; la barra
@@ -17,6 +19,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${QS_RECORDER_CONFIG:-$ROOT/config/recorder.json}"
 DRI_DEVICE="${QS_RECORDER_DRI:-/dev/dri/renderD128}"
+NVIDIA_MARKER="${QS_RECORDER_NVIDIA:-/proc/driver/nvidia/version}"
 INTERVAL="${QS_RECORDER_INTERVAL:-1}"
 STATE="${XDG_RUNTIME_DIR:-/tmp}/qs-screenrecord"
 AUDIO_STATE="$STATE.audio"   # module id, router pid, audio settings
@@ -117,6 +120,16 @@ route() {
     [[ "$(sed -n 1p "$AUDIO_STATE" 2>/dev/null)" == "$module" ]] && stop_audio
 }
 
+# Like the screenshot OCR: tell the user which tool is missing instead of failing silently.
+need() {
+    local tool
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null && continue
+        notify-send --urgency=normal -- "Screen recording" "$tool is not installed"
+        return 1
+    done
+}
+
 focused_output() {
     hyprctl monitors -j | jq -r '.[] | select(.focused) | .name' | head -n1
 }
@@ -132,15 +145,17 @@ start() {
         fullscreen|full|active|region) ;;
         *) echo "unknown mode: $mode" >&2; return 2 ;;
     esac
-    if ! command -v wf-recorder >/dev/null; then
-        notify-send --urgency=normal -- "Screen recording" "wf-recorder is not installed"
-        return 1
-    fi
+    need wf-recorder jq || return 1
     # A recorder that died without stop leaves its virtual source behind.
     [[ -f "$AUDIO_STATE" ]] && stop_audio
     IFS=$'\t' read -r codec fps cfr container monitor system mic < <(read_settings)
     apps="$(read_apps)"
     [[ -n "$apps" ]] || apps='[]'
+    [[ "$mode" == region ]] && { need slurp || return 1; }
+    [[ "$container" == mp4 ]] && { need ffmpeg || return 1; }
+    if [[ "$system" == true || "$mic" == true || "$apps" != "[]" ]]; then
+        need pactl pw-dump pw-link || return 1
+    fi
     case "$mode" in
         fullscreen|full)
             local output="" monitors
@@ -170,7 +185,12 @@ start() {
             ;;
     esac
 
-    local args=(-c "${codec}_vaapi" -d "$DRI_DEVICE")
+    local args
+    if [[ -e "$NVIDIA_MARKER" ]]; then
+        args=(-c "${codec}_nvenc")
+    else
+        args=(-c "${codec}_vaapi" -d "$DRI_DEVICE")
+    fi
     [[ "$cfr" == true ]] && args+=(-r "$fps")
     args+=("${target[@]}")
 
@@ -205,6 +225,15 @@ start() {
         printf '%s\n\n%s\t%s\t%s\n' "$module" "$system" "$mic" "$apps" > "$AUDIO_STATE"
         setsid bash "${BASH_SOURCE[0]}" _route "$pid" "$module" "$system" "$mic" "$apps" >/dev/null 2>&1 < /dev/null &
     fi
+    # An encoder that cannot open dies within a moment; say so instead of failing silently.
+    for _ in $(seq 8); do
+        sleep 0.1
+        kill -0 "$pid" 2>/dev/null && continue
+        stop_audio
+        rm -f "$STATE" "$record"
+        notify-send --urgency=critical -- "Screen recording" "The recorder could not start (encoder error)"
+        return 1
+    done
 }
 
 stop_audio() {

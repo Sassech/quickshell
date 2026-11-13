@@ -76,6 +76,8 @@ SYS="$WORK/sys"; mkdir -p "$SYS"
 for tool in bash python3 cat mkdir date basename dirname rm mv grep sleep kill jq find wc setsid head sed seq tr; do ln -s "$(command -v "$tool")" "$SYS/$tool"; done
 export PATH="$BIN:$SYS" CALL_LOG="$LOG" XDG_VIDEOS_DIR="$WORK/videos" XDG_RUNTIME_DIR="$WORK/run"
 export QS_RECORDER_CONFIG="$WORK/recorder.json" QS_RECORDER_INTERVAL=0.1 PW_DUMP="$WORK/pw.json"
+# NVIDIA proprietary driver marker: absent by default, so most cases exercise the VAAPI fallback.
+export QS_RECORDER_NVIDIA="$WORK/nvidia-version"
 mkdir -p "$XDG_RUNTIME_DIR"
 STATE="$XDG_RUNTIME_DIR/qs-screenrecord"
 
@@ -124,7 +126,7 @@ check "status is off before recording" test "$(bash "$SCRIPT" status)" = off
 
 run start region; rc=$?
 check "start region exits 0" test "$rc" -eq 0
-check "default settings: HEVC on the iGPU, 60 fps CFR, region geometry, mkv" \
+check "default settings without NVIDIA: HEVC on the iGPU, 60 fps CFR, region geometry, mkv" \
     logged '^wf-recorder -c hevc_vaapi -d /dev/dri/renderD128 -r 60 -g 10,20 300x200 -f .*/Recordings/recording_.*\.mkv$'
 check "no audio source by default: no --audio and no virtual source" \
     bash -c '! grep -q -e "--audio" -e "^pactl" "$1"' _ "$LOG"
@@ -244,11 +246,25 @@ reset; config '{"audio":{"apps":["Say \"hi\" \\ app","Brave"]}}'; graph ""; run 
 check "app names with quotes or backslashes do not break the other apps" logged '^pw-link 31 51$'
 run stop
 
+# ── NVIDIA proprietary driver: encode with NVENC on the dGPU ────────────────
+: > "$QS_RECORDER_NVIDIA"
+reset; config "{}"; run start region
+check "with the NVIDIA driver: HEVC on NVENC, no VAAPI device" \
+    logged '^wf-recorder -c hevc_nvenc -r 60 -g 10,20 300x200 -f .*/Recordings/recording_.*\.mkv$'
+run stop
+reset; config '{"codec":"h264","fps":30,"cfr":false}'; run start region
+check "with the NVIDIA driver: H.264 on NVENC honours the saved settings" logged '^wf-recorder -c h264_nvenc -g '
+run stop
+rm -f "$QS_RECORDER_NVIDIA"
+reset
+
 # wf-recorder fails right away (e.g. no VAAPI): the virtual source must not be left behind.
 mv "$BIN/wf-recorder" "$BIN/wf-recorder.real"
 printf '#!/usr/bin/env bash\necho "wf-recorder $*" >> "$CALL_LOG"\nexit 1\n' > "$BIN/wf-recorder"; chmod +x "$BIN/wf-recorder"
 reset; config '{"audio":{"system":true}}'; graph ""; run start region
 check "a recorder that dies at once unloads the virtual source" logged '^pactl unload-module 42$'
+check "a recorder that dies at once says the recording failed" logged '^notify-send .*Screen recording.*could not start'
+check "a recorder that dies at once reads as off" test "$(bash "$SCRIPT" status)" = off
 check "a recorder that dies at once leaves no audio state" bash -c 'for _ in $(seq 40); do [[ ! -e "$1" ]] && exit 0; sleep 0.05; done; exit 1' _ "$STATE.audio"
 echo 42 > "$STATE.audio"; : > "$LOG"; bash "$SCRIPT" start region
 check "a leftover virtual source is unloaded before loading a new one" bash -c '[[ "$(grep -n "^pactl" "$1" | head -1)" == *"unload-module 42"* ]]' _ "$LOG"
@@ -258,6 +274,23 @@ reset
 echo 999999 > "$STATE"
 check "a stale state file (dead pid) reads as off" test "$(bash "$SCRIPT" status)" = off
 rm -f "$STATE"
+
+# Missing tools: name the one that is missing, like the screenshot OCR does, and record nothing.
+missing() {  # missing TOOL CONFIG MODE
+    mv "$BIN/$1" "$BIN/$1.off"
+    reset; config "$2"; run start "$3"; rc=$?
+    check "start without $1 exits non-zero" test "$rc" -ne 0
+    check "start without $1 says it is not installed" grep -q "^notify-send .*$1 is not installed" "$LOG"
+    check "start without $1 launches no recorder" bash -c '! grep -q "^wf-recorder" "$1"' _ "$LOG"
+    mv "$BIN/$1.off" "$BIN/$1"
+}
+missing slurp '{}' region
+missing pactl '{"audio":{"mic":true}}' fullscreen
+missing pw-link '{"audio":{"system":true}}' fullscreen
+missing ffmpeg '{"container":"mp4"}' fullscreen
+reset; config '{}'; mv "$BIN/pactl" "$BIN/pactl.off"; run start fullscreen
+check "audio tools are not required when no audio is recorded" logged '^wf-recorder '
+mv "$BIN/pactl.off" "$BIN/pactl"; reset
 
 rm "$BIN/wf-recorder"
 reset; run start region; rc=$?
