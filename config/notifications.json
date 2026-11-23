@@ -51,7 +51,7 @@
 	"popup": {
 		"dismissMs": 4000,
 		"position": "top-right",
-		"marginTop": 25,
+		"marginTop": 42,
 		"marginRight": 25,
 		"width": 400,
 		"animInMs": 200,

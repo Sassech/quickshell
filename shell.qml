@@ -249,7 +249,7 @@ ShellRoot {
     property int    _notifDismissMs:    4000
     property int    _notifAnimInMs:     200
     property int    _notifAnimOutMs:    200
-    property int    _notifMarginTop:    25
+    property int    _notifMarginTop:    42   // debajo de la barra (34px)
     property int    _notifMarginRight:  25
     property int    _notifWidth:        400
     property string _notifPosition:     "top-right"
@@ -463,6 +463,8 @@ ShellRoot {
     }
 
     signal broadcastNotify(string title, string body, string icon, bool active, bool isMedia, var actions, var screen)
+    // Toast real: el stack necesita el Notification* para expire/dismiss/reply.
+    signal broadcastNotification(var notification, var screen)
     signal broadcastCloseAll(var screen)
     signal broadcastWeather(var screen)
     signal broadcastClipboard(var screen)
@@ -631,6 +633,21 @@ ShellRoot {
             return NotifSettings.dnd ? "on" : "off"
         }
         function brightness(cmd: string): void { root._brightnessCmd(cmd) }
+        // dismissAll: cierra todos los toasts de una pantalla (vacío = todas)
+        function dismissAll(mon: string): void {
+            const name = (mon ?? "").trim()
+            const target = name.length > 0 ? root.getScreenFromMonName(name) : null
+            for (var i = 0; i < root._notifStacks.length; i++) {
+                const st = root._notifStacks[i]
+                if (!target || st.targetScreen === target) st.dismissAll()
+            }
+        }
+        // notify: toast de prueba en la pantalla indicada (vacío = enfocada)
+        function notify(title: string, body: string, mon: string): void {
+            const name = (mon ?? "").trim()
+            const target = name.length > 0 ? root.getScreenFromMonName(name) : root._getFocusedScreen()
+            root.broadcastNotify(title, body, "", false, false, [], target)
+        }
     }
 
     Variants {
@@ -778,32 +795,40 @@ ShellRoot {
             if (mode !== "popup") return
             // No molestar: solo las críticas siguen saliendo como popup.
             if (NotifSettings.dnd && !urgent) return
-            // notification.actions QList<NotificationAction*> (qmllint no resuelve genérico)
-            // qmllint disable unresolved-type
-            root.broadcastNotify(notification.summary, notification.body, icon, urgent, category === "media", notification.actions, root._getFocusedScreen())
-            // qmllint enable unresolved-type
+            root.broadcastNotification(notification, root._getFocusedScreen())
         }
     }
 
-    // NOTIFICATION POPUP
+    // Instancias vivas del stack (dismissAll / debug)
+    property var _notifStacks: []
+
+    // NOTIFICATION STACK (pila de toasts, máx. 3 por pantalla)
     Variants {
         model: Quickshell.screens
-        NotificationPopup {
-            id: notifPopup
+        NotificationStack {
+            id: notifStack
             property var modelData
             screen: modelData
-            autoHideMs:   root._notifDismissMs
-            animInMs:     root._notifAnimInMs
-            animOutMs:    root._notifAnimOutMs
-            topOffset:    root._notifMarginTop - 16    // margen base del template es 16
-            rightOffset:  root._notifMarginRight - 16
-            overlayWidth: root._notifWidth
-            corner:       root._notifPosition
+            targetScreen: modelData
+            position:     root._notifPosition
+            dismissMs:    root._notifDismissMs
+            marginTop:    root._notifMarginTop
+            marginRight:  root._notifMarginRight
+            cardWidth:    root._notifWidth
+            Component.onCompleted: root._notifStacks.push(notifStack)
+            Component.onDestruction: {
+                const i = root._notifStacks.indexOf(notifStack)
+                if (i !== -1) root._notifStacks.splice(i, 1)
+            }
             Connections {
                 target: root
+                function onBroadcastNotification(notification, screen) {
+                    if (notifStack.targetScreen !== screen) return
+                    notifStack.present(notification)
+                }
                 function onBroadcastNotify(title, body, icon, active, isMedia, actions, screen) {
-                    if (notifPopup.modelData !== screen) return
-                    notifPopup.show(title, body, icon, active, isMedia, actions)
+                    if (notifStack.targetScreen !== screen) return
+                    notifStack.presentInternal(title, body, icon, active)
                 }
             }
         }

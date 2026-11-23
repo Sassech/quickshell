@@ -4,7 +4,8 @@ ClockModal 1.0 ClockModal.qml
 ControlCenter 1.0 ControlCenter.qml
 FolderBrowserModal 1.0 FolderBrowserModal.qml
 KeybindsModal 1.0 KeybindsModal.qml
-NotificationPopup 1.0 NotificationPopup.qml
+NotificationCard 1.0 NotificationCard.qml
+NotificationStack 1.0 NotificationStack.qml
 OsdBase 1.0 OsdBase.qml
 OverlaysControl 1.0 OverlaysControl.qml
 QmModalBase 1.0 QmModalBase.qml

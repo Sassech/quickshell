@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import "../Components"
+import "../Components/notification-model.js" as NotifModel
 
 QmModalBase {
     id: root
@@ -264,27 +265,7 @@ QmModalBase {
                                             Image {
                                                 id: notifImg
                                                 anchors.fill: parent
-                                                source: {
-                                                    const ic = notifItem.modelData.notifIcon ?? ""
-                                                    if (!ic || ic.length === 0) return ""
-                                                    if (ic.startsWith("file://") || ic.startsWith("http://") || ic.startsWith("https://")) return ic
-                                                    if (ic.startsWith("/")) return "file://" + ic
-                                                    if (ic.includes("?path=")) {
-                                                        const parts = ic.split("?path=")
-                                                        let pname = parts[0].replace(/^image:\/\/icon\//, "").replace(/^image:\/\/theme\//, "")
-                                                        const basePath = parts[1]
-                                                        return "file://" + basePath + "/" + pname + ".png"
-                                                    }
-                                                    var name = ic
-                                                    if (name.startsWith("image://theme/")) name = name.substring("image://theme/".length)
-                                                    else if (name.startsWith("image://icon/")) name = name.substring("image://icon/".length)
-                                                    else if (name.startsWith("image://")) name = name.substring(name.indexOf("/", "image://".length) + 1)
-                                                    if (name.startsWith("file://") || name.startsWith("http://") || name.startsWith("https://")) return name
-                                                    if (name.startsWith("/")) return "file://" + name
-                                                    if (name.includes("/")) return "file://" + name
-                                                    if (name.length > 0) return "image://icon/" + name
-                                                    return ""
-                                                }
+                                                source: NotifModel.iconSource(notifItem.modelData.notifIcon ?? "")
                                                 fillMode: Image.PreserveAspectFit
                                                 smooth: true
                                                 mipmap: true
