@@ -5,22 +5,49 @@
 
 var DEFAULT_DISMISS_MS = 4000
 var MIN_TIMEOUT_MS = 1000
-var MAX_TIMEOUT_MS = 30000
+// Techo para el timeout que pide la app. Chromium/WhatsApp Web piden 25000 ms
+// (kExpireTimeout); sin este techo el toast dura 25 s.
+var MAX_TIMEOUT_MS = 6000
+// Tope duro de vida de una tarjeta, incluyendo hover y duplicados.
+var HARD_MAX_MS = 15000
 
-// Time to keep a toast on screen. Critical notifications get the same auto-close
-// as the rest (only the visual accent differs); a toast that never closes is worse
-// than a short one. expireTimeout comes from the app in seconds; 0/absent means
-// "use the shell default".
+// Time to keep a toast on screen. `expireTimeout` is the raw freedesktop
+// expire_timeout: Quickshell 0.3.x lo entrega en MILISEGUNDOS (aunque su doc
+// diga "seconds"). 0/-1/ausente = "usar el default del shell". Critical usa el
+// mismo timeout; solo cambia el acento visual.
 function timeoutMs(expireTimeout, fallbackMs) {
     const fallback = _clamp(typeof fallbackMs === "number" ? fallbackMs : DEFAULT_DISMISS_MS)
-    const seconds = Number(expireTimeout)
-    if (!isFinite(seconds) || seconds <= 0) return fallback
-    return _clamp(seconds * 1000)
+    const ms = Number(expireTimeout)
+    if (!isFinite(ms) || ms <= 0) return fallback
+    return _clamp(ms)
 }
 
 function _clamp(ms) {
     if (!isFinite(ms) || ms <= 0) return DEFAULT_DISMISS_MS
     return Math.min(MAX_TIMEOUT_MS, Math.max(MIN_TIMEOUT_MS, Math.round(ms)))
+}
+
+// Deadline absoluto del primer display, nunca más allá del tope duro.
+function firstDeadline(now, timeoutMs, hardMaxMs) {
+    const limit = isFinite(hardMaxMs) && hardMaxMs > 0 ? hardMaxMs : HARD_MAX_MS
+    return now + Math.min(Math.max(1, timeoutMs), limit)
+}
+
+// Duplicado: refresca el deadline, pero nunca más allá del tope duro.
+function renewDeadline(now, timeoutMs, hardDeadline) {
+    return Math.min(now + Math.max(1, timeoutMs), hardDeadline)
+}
+
+// Tarjeta pausada: conserva el tiempo restante. Al reanudar se corre el
+// deadline por la duración de la pausa; el tope duro no se mueve.
+function resumeDeadline(deadline, pausedForMs) {
+    return deadline + Math.max(0, pausedForMs)
+}
+
+// ¿Debe autocerrarse? El tope duro gana incluso en pausa.
+function expired(now, deadline, hardDeadline, paused) {
+    if (now >= hardDeadline) return true
+    return paused !== true && now >= deadline
 }
 
 // Resolve a raw notification icon into something IconImage can load.

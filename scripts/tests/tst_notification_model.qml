@@ -17,21 +17,36 @@ TestCase {
 
     function test_critical_notifications_still_auto_expire() {
         // Critica = mismo timeout que el resto; solo cambia el acento visual.
-        compare(NotifModel.timeoutMs(5, 4000, true), 5000)
-        compare(NotifModel.timeoutMs(0, 4000, true), 4000)
+        compare(NotifModel.timeoutMs(5000, 4000), 5000)
+        compare(NotifModel.timeoutMs(0, 4000), 4000)
     }
 
     function test_missing_or_broken_expire_timeout_uses_the_configured_default() {
-        compare(NotifModel.timeoutMs(0, 4000, false), 4000)
-        compare(NotifModel.timeoutMs(undefined, 4000, false), 4000)
-        compare(NotifModel.timeoutMs("nope", 4000, false), 4000)
-        compare(NotifModel.timeoutMs(-3, 4000, false), 4000)
+        compare(NotifModel.timeoutMs(0, 4000), 4000)
+        compare(NotifModel.timeoutMs(undefined, 4000), 4000)
+        compare(NotifModel.timeoutMs("nope", 4000), 4000)
+        compare(NotifModel.timeoutMs(-3, 4000), 4000)
     }
 
-    function test_expire_timeout_is_seconds_and_respects_the_bounds() {
-        compare(NotifModel.timeoutMs(5, 4000, false), 5000)
-        compare(NotifModel.timeoutMs(0.1, 4000, false), 1000)
-        compare(NotifModel.timeoutMs(600, 4000, false), 30000)
+    function test_expire_timeout_is_milliseconds_and_respects_the_bounds() {
+        // Quickshell entrega el expire_timeout crudo del D-Bus: milisegundos.
+        compare(NotifModel.timeoutMs(5000, 4000), 5000)
+        compare(NotifModel.timeoutMs(25000, 4000), 6000)   // Chromium/WhatsApp Web
+        compare(NotifModel.timeoutMs(500, 4000), 1000)
+        compare(NotifModel.timeoutMs(6000, 4000), 6000)
+        compare(NotifModel.timeoutMs(6001, 4000), 6000)
+    }
+
+    function test_lifetime_helpers_respect_the_hard_cap() {
+        compare(NotifModel.HARD_MAX_MS, 15000)
+        compare(NotifModel.firstDeadline(1000, 6000, 15000), 7000)
+        compare(NotifModel.firstDeadline(1000, 20000, 15000), 16000)
+        compare(NotifModel.renewDeadline(10000, 6000, 16000), 16000)
+        compare(NotifModel.renewDeadline(10000, 3000, 16000), 13000)
+        compare(NotifModel.resumeDeadline(7000, 2000), 9000)
+        compare(NotifModel.expired(8000, 7000, 16000, false), true)
+        compare(NotifModel.expired(8000, 7000, 16000, true), false)
+        compare(NotifModel.expired(16000, 7000, 16000, true), true)
     }
 
     function test_empty_icon_has_no_source() {

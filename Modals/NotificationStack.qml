@@ -129,7 +129,7 @@ PanelWindow {
             appName: app,
             appIcon: notification.appIcon ?? "",
             urgent: urgent,
-            timeoutMs: NotifModel.timeoutMs(notification.expireTimeout, root.dismissMs, urgent),
+            timeoutMs: NotifModel.timeoutMs(notification.expireTimeout, root.dismissMs),
             hasReply: notification.hasInlineReply === true,
             replyPlaceholder: notification.inlineReplyPlaceholder ?? "",
             resident: notification.resident === true,
@@ -150,7 +150,7 @@ PanelWindow {
             appName: "",
             appIcon: "",
             urgent: isUrgent,
-            timeoutMs: NotifModel.timeoutMs(0, root.dismissMs, isUrgent),
+            timeoutMs: NotifModel.timeoutMs(0, root.dismissMs),
             hasReply: false,
             replyPlaceholder: "",
             resident: false,
@@ -178,13 +178,13 @@ PanelWindow {
         const now = Date.now()
         const existing = root._rowOf(spec.key)
 
-        // Duplicado visible: cuenta y refresca el timer.
+        // Duplicado visible: cuenta y refresca el timer, sin pasar el tope duro.
         if (existing !== -1) {
             cards.setProperty(existing, "notifCount", (cards.get(existing).notifCount ?? 1) + 1)
             cards.setProperty(existing, "timeLabel", Qt.formatDateTime(new Date(now), "HH:mm"))
             cards.setProperty(existing, "renewal", (cards.get(existing).renewal ?? 0) + 1)
             const d = root._data[spec.key]
-            if (d) d.deadline = spec.timeoutMs > 0 ? now + spec.timeoutMs : 0
+            if (d) d.deadline = NotifModel.renewDeadline(now, spec.timeoutMs, d.hardDeadline)
             if (existing !== 0) root._moveToTop(existing, spec.key)
             return
         }
@@ -192,7 +192,8 @@ PanelWindow {
         root._data[spec.key] = {
             actions: spec.actions,
             notification: spec.notification,
-            deadline: spec.timeoutMs > 0 ? now + spec.timeoutMs : 0,
+            hardDeadline: now + NotifModel.HARD_MAX_MS,
+            deadline: NotifModel.firstDeadline(now, spec.timeoutMs, NotifModel.HARD_MAX_MS),
             resident: spec.resident
         }
 

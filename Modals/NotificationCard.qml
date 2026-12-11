@@ -20,6 +20,11 @@ Rectangle {
     property string timeLabel: ""       // "HH:mm" ya formateado (el rol del modelo no soporta epoch ms)
     property int    timeoutMs: 4000
     property int    renewal: 0          // cambia cuando un duplicado refresca el timer
+    property double _deadline: 0        // autocierre normal (se corre al reanudar una pausa)
+    property double _hardDeadline: 0    // tope duro absoluto (hover/duplicados no lo mueven)
+    property double _pausedAt: 0
+    readonly property bool isPaused: hoverHandler.hovered || root.expanded
+        || root.replyOpen || root.actionsExpanded
     property real   slideFrom: 40       // offset de entrada/salida (según el borde)
     property var    actions: []         // NotificationAction[] (incluye "default")
     property var    notification: null  // Notification* para reply inline
@@ -69,6 +74,10 @@ Rectangle {
     Component.onCompleted: {
         slide.x = root.slideFrom
         root.opacity = 0
+        const now = Date.now()
+        root._hardDeadline = now + NotifModel.HARD_MAX_MS
+        root._deadline = NotifModel.firstDeadline(now, root.timeoutMs, NotifModel.HARD_MAX_MS)
+        if (root.isPaused) root._pausedAt = now
         introAnim.start()
     }
 
@@ -89,14 +98,19 @@ Rectangle {
         ScriptAction { script: root.closed(root._closeReason) }
     }
 
+    // Auto-cierre con pausa real: el tiempo en hover/expandido no consume el
+    // timeout, pero la tarjeta nunca vive más de HARD_MAX_MS. Mientras se
+    // responde no se cierra: perder el texto sería peor que un toast largo.
     Timer {
-        id: hideTimer
-        interval: Math.max(1, root.timeoutMs)
-        // Declarativo: se detiene con hover/expandido/reply y reinicia al salir.
-        running: root.timeoutMs > 0 && !root.closing && !hoverHandler.hovered
-                 && !root.expanded && !root.replyOpen && !root.actionsExpanded
-        repeat: false
-        onTriggered: root.close("expire")
+        id: lifetimeTicker
+        interval: 200
+        repeat: true
+        running: !root.closing
+        onTriggered: {
+            if (root.replyOpen) return
+            if (NotifModel.expired(Date.now(), root._deadline, root._hardDeadline, root.isPaused))
+                root.close("expire")
+        }
     }
 
     // Hover sobre toda la tarjeta: los Text de arriba se comen los eventos de
@@ -170,7 +184,24 @@ Rectangle {
             root.replyClosed()
         }
     }
-    onRenewalChanged: if (hideTimer.running) hideTimer.restart()
+    onIsPausedChanged: {
+        if (root.closing) return
+        const now = Date.now()
+        if (root.isPaused) {
+            if (root._pausedAt === 0) root._pausedAt = now
+        } else if (root._pausedAt > 0) {
+            root._deadline = NotifModel.resumeDeadline(root._deadline, now - root._pausedAt)
+            root._pausedAt = 0
+        }
+    }
+
+    // Un duplicado refresca el deadline, pero nunca más allá del tope duro.
+    onRenewalChanged: {
+        if (root.closing) return
+        const now = Date.now()
+        root._deadline = NotifModel.renewDeadline(now, root.timeoutMs, root._hardDeadline)
+        if (root.isPaused) root._pausedAt = now
+    }
 
     // ── Contenido ─────────────────────────────────────────────────────────
     Column {

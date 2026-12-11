@@ -756,6 +756,7 @@ ShellRoot {
         keepOnReload: true
         imageSupported: true
         actionsSupported: true   // sin esto los clientes ni mandan las actions
+        inlineReplySupported: true   // habilita hasInlineReply/sendInlineReply
 
         onNotification: notification => {
             notification.tracked = true   // MUST be first — prevents discard
