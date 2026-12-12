@@ -48,21 +48,21 @@ QtObject {
         onTriggered: root._langSearch = root._langSearchPending
     }
 
-    // Semilla del layout configurado desde el singleton compartido
-    // (Components/SessionInfo.qml: un solo `hyprctl devices -j` por sesión).
-    // getoption input:kb_layout devuelve la LISTA configurada ("us,latam"), no el
-    // activo — con un solo layout coinciden y el bug queda enmascarado. rawEvent
-    // cubre los cambios posteriores, igual que Widgets/LanguageWidget.qml.
+    // Layout configurado (campo `layout` de `hyprctl devices -j`) desde el singleton
+    // compartido (Components/SessionInfo.qml). getoption input:kb_layout devuelve la
+    // LISTA configurada ("us,latam"), no el activo. rawEvent deja el nombre largo del
+    // keymap ("Spanish (Latin American)"), así que se vuelve a sembrar al abrir el CC y
+    // tras aplicar un layout, igual que antes de compartir la semilla.
     function warmUp() {
         if (root._langLayout === "—" && SessionInfo.configuredLayout !== "")
             root._langLayout = SessionInfo.configuredLayout
+        SessionInfo.refreshDevices()
     }
 
-    // La semilla puede llegar después de crear el CC (el singleton corre async).
     property var _sessionSeedConn: Connections {
         target: SessionInfo
-        function onConfiguredLayoutChanged() {
-            if (root._langLayout === "—") root._langLayout = SessionInfo.configuredLayout
+        function onDevicesSeeded() {
+            if (SessionInfo.configuredLayout !== "") root._langLayout = SessionInfo.configuredLayout
         }
     }
 
@@ -127,6 +127,8 @@ QtObject {
                 const next = root._langPendingLayout
                 root._langPendingLayout = ""
                 root._applyLayout(next)
+            } else {
+                SessionInfo.refreshDevices()
             }
         }
         // qmllint enable signal-handler-parameters

@@ -5,12 +5,16 @@
 import QtQuick
 import Quickshell.Io
 import "../../Components"
+import "../../Components/toggle-state.js" as ToggleState
 
 QtObject {
     id: root
 
     required property string script    // file name inside scripts/
-    required property string stateFile // file the script writes "on"/"off" to
+    required property string stateFile // file the script writes
+    // true: the file existing means "on" whatever it holds (gamemode.sh keeps its
+    // restore snapshot there and deletes it on "off"); false: it holds "on"/"off".
+    property bool presenceMeansOn: false
 
     property bool   on:    false
     property string error: ""
@@ -22,8 +26,9 @@ QtObject {
         reloadFromDisk()
     }
 
+    // Not gated on `loaded`: a file that was missing at startup must be re-read too.
     function reloadFromDisk() {
-        if (!_toggleProc.running && _stateFile.loaded) _stateFile.reload()
+        if (!_toggleProc.running) _stateFile.reload()
     }
 
     function toggle() {
@@ -36,13 +41,12 @@ QtObject {
         id: _stateFile
         path: root.stateFile
         watchChanges: true
-        onLoaded: root._readState()
+        printErrors: false
+        onLoaded: root.on = ToggleState.isOn(true, text(), root.presenceMeansOn)
+        // Missing file (never created, or deleted on "off").
+        onLoadFailed: root.on = false
         // text() is stale until the reload completes; read in onLoaded.
         onFileChanged: reload()
-    }
-
-    function _readState() {
-        root.on = _stateFile.text().trim() === "on"
     }
 
     property var _toggleProc: Process {
@@ -54,6 +58,8 @@ QtObject {
         onExited: code => {
             if (code !== 0) root.error = _err || (root.script + " exited with " + code)
             _err = ""
+            // The watcher may miss a file deleted and re-created; read the result once.
+            root.reloadFromDisk()
         }
         // qmllint enable signal-handler-parameters
     }

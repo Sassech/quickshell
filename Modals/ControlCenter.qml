@@ -56,6 +56,7 @@ PanelWindow {
         id: gameModeCtrl
         script: "gamemode.sh"
         stateFile: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/quickshell/gamemode"
+        presenceMeansOn: true
     }
 
     CcNightLightController {

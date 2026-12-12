@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell.Io
 import "../../Components"
+import "../../Components/toggle-state.js" as ToggleState
 
 CcScriptToggleController {
     id: root
@@ -13,9 +14,14 @@ CcScriptToggleController {
     readonly property int maxTemperature: 6000
     property int temperature: 4000
 
+    // Range nightlight.sh accepts (MIN/MAX/DEFAULT_TEMPERATURE); the slider clamps further.
+    readonly property int _scriptMinTemperature: 1000
+    readonly property int _scriptMaxTemperature: 6500
+    readonly property int _defaultTemperature:   4000
+
     function refresh() {
         root.reloadFromDisk()
-        if (_tempFile.loaded) _tempFile.reload()
+        _tempFile.reload()
     }
 
     // Slider drags call this on every move; the write waits until the value settles.
@@ -39,14 +45,17 @@ CcScriptToggleController {
         id: _tempFile
         path: Paths.config + "/nightlight-temperature"
         watchChanges: true
+        printErrors: false
         onLoaded: root._readTemperature()
+        onLoadFailed: if (!root._tempDebounce.running) root.temperature = root._defaultTemperature
         // text() is stale until the reload completes; read in onLoaded.
         onFileChanged: reload()
     }
 
     function _readTemperature() {
-        const k = parseInt(_tempFile.text().trim())
-        if (!isNaN(k) && !root._tempDebounce.running) root.temperature = k
+        if (root._tempDebounce.running) return
+        root.temperature = ToggleState.savedTemperature(_tempFile.text(),
+            root._scriptMinTemperature, root._scriptMaxTemperature, root._defaultTemperature)
     }
 
     property var _tempSetProc: Process {

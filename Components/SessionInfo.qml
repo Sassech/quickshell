@@ -15,6 +15,15 @@ QtObject {
     property string timezone:         "Unknown"
     property bool   ntpSynced:        true
 
+    // Emitted after every `devices -j` parse, even when the values did not change:
+    // the CC picker uses it to drop the long keymap name a rawEvent left behind.
+    signal devicesSeeded()
+
+    // Re-run the single devices query (CC open, after a layout is applied).
+    function refreshDevices() {
+        if (!devicesProc.running) devicesProc.running = true
+    }
+
     property var _devicesProc: Process {
         id: devicesProc
         command: ["hyprctl", "devices", "-j"]
@@ -30,6 +39,7 @@ QtObject {
                         root.activeLayout = String(main.active_keymap).trim()
                     if (main.layout)
                         root.configuredLayout = String(main.layout).trim()
+                    root.devicesSeeded()
                 } catch (e) {}
             }
         }

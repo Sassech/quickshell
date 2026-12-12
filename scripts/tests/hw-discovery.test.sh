@@ -5,8 +5,12 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/hw-discovery.sh"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# The fake root sits under a hyphenated directory on purpose: the DRM connector
+# filter (card0-eDP-1) must look at the entry name, not the whole path.
+BASE="$(mktemp -d)"
+WORK="$BASE/fake-root"
+mkdir -p "$WORK"
+trap 'rm -rf "$BASE"' EXIT
 
 fails=0
 check() {

@@ -37,7 +37,8 @@ fi
 
 # 3. Root block device (sed in two steps to avoid double-stripping nvme0n1p6).
 sec rootdev
-ROOTDEV=$(df --output=source / 2>/dev/null | tail -1 | sed -E 's|^/dev/||' | sed -E 's/p[0-9]+$//; t; s/[0-9]+$//')
+# timeout: one hung call would hold back every section of the bundle.
+ROOTDEV=$(timeout 2 df --output=source / 2>/dev/null | tail -1 | sed -E 's|^/dev/||' | sed -E 's/p[0-9]+$//; t; s/[0-9]+$//')
 printf '%s\n' "$ROOTDEV"
 
 # 4. Root disk model/firmware/temp sensor.
@@ -86,7 +87,9 @@ sec gpu
 GPU_BEST=""
 GPU_RANK=99
 for d in "$SYS"/sys/class/drm/card*/; do
-    case "$d" in *-*) continue ;; esac
+    # Skip connectors (card0-eDP-1) by entry name; HW_DISCOVERY_ROOT may hold hyphens.
+    entry="${d%/}"; entry="${entry##*/}"
+    case "$entry" in *-*) continue ;; esac
     [ -r "${d}device/vendor" ] || continue
     drv=''
     [ -e "${d}device/driver" ] && drv=$(basename "$(readlink -f "${d}device/driver")")
@@ -116,7 +119,7 @@ fi
 
 # 9. power-profiles-daemon / tuned-ppd D-Bus service (running or activatable).
 sec ppd
-if busctl --system --no-legend list 2>/dev/null | grep -qE '^(net\.hadess|org\.freedesktop\.UPower)\.PowerProfiles '; then
+if timeout 2 busctl --system --no-legend list 2>/dev/null | grep -qE '^(net\.hadess|org\.freedesktop\.UPower)\.PowerProfiles '; then
     printf '1\n'
 fi
 
