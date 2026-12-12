@@ -1154,6 +1154,9 @@ ShellRoot {
     }
 
     Component.onCompleted: {
+        // DesktopEntries scans lazily and asynchronously: the first read returns no apps.
+        // Touch it now so alt-tab (Modals/WindowSwitcher.qml) finds them on first open.
+        void DesktopEntries.applications.values
         console.log("Quickshell loaded")
         console.log("✅ SysData | Workspaces | Power Menu | Weather | Notifications | UPower")
     }

@@ -2,15 +2,17 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import "../Components"
 import "../Components/window-address.js" as WindowAddress
+import "../Components/window-list.js" as WindowList
 
-// WindowSwitcher — alt-tab. Lists windows in most-recently-used order
-// (`qs-helper window-list`, which also resolves each app's name and icon) and
-// preselects the previous one. Each card shows a screencopy of the window
+// WindowSwitcher — alt-tab. Lists windows in most-recently-used order (Hyprland
+// toplevels' focusHistoryID, app name and icon from DesktopEntries; see
+// Components/window-list.js) and preselects the previous one. Each card shows a screencopy of the window
 // (live for the selected one), falling back to the app icon. Each
 // ALT+TAB while open advances the selection (shell.qml calls step()); releasing
 // ALT, Enter or a click focuses the selection; Escape cancels.
@@ -40,7 +42,10 @@ QmModalBase {
         root.selected = 0
         root._pendingSteps = 1
         root.visible = true
-        clientsProc.running = true
+        // lastIpcObject (focusHistoryID, mapped) only updates on refresh; the request
+        // goes over Hyprland's socket, so build the list right after it lands.
+        Hyprland.refreshToplevels()
+        buildTimer.restart()
         keyCatcher.forceActiveFocus()
     }
 
@@ -66,17 +71,33 @@ QmModalBase {
         focusProc.running = true
     }
 
-    JsonProcess {
-        id: clientsProc
-        command: [Paths.scripts + "/qs-helper/qs-helper", "window-list"]
-        onParsed: data => {
-            const list = Array.isArray(data) ? data : []
-            root.windows = list
-            if (list.length === 0) { root.close(); return }
-            const n = list.length
-            root.selected = ((root._pendingSteps % n) + n) % n
-            root._pendingSteps = 0
+    Timer {
+        id: buildTimer
+        interval: 60
+        onTriggered: root._buildWindows()
+    }
+
+    function _iconFor(names) {
+        for (const n of names) {
+            if (n.startsWith("/")) return "file://" + n
+            const p = Quickshell.iconPath(n, true)
+            if (p) return p
         }
+        return ""
+    }
+
+    function _buildWindows() {
+        if (!root.visible) return
+        const clients = Hyprland.toplevels.values.map(t => t.lastIpcObject)
+        const apps = DesktopEntries.applications.values.map(e => ({
+            id: e.id, name: e.name, icon: e.icon, startupClass: e.startupClass
+        }))
+        const list = WindowList.entries(clients, apps, names => root._iconFor(names))
+        root.windows = list
+        if (list.length === 0) { root.close(); return }
+        const n = list.length
+        root.selected = ((root._pendingSteps % n) + n) % n
+        root._pendingSteps = 0
     }
 
     Process { id: focusProc }
@@ -170,7 +191,7 @@ QmModalBase {
                         id: appIcon
                         anchors.centerIn: parent
                         width: 48; height: 48
-                        source: cell.modelData.iconPath ? "file://" + cell.modelData.iconPath : ""
+                        source: cell.modelData.iconSource
                         sourceSize.width: 48; sourceSize.height: 48
                         visible: !preview.hasContent && status === Image.Ready
                     }

@@ -2,7 +2,7 @@ import QtQuick
 import QtTest
 import "../../Components/window-address.js" as WindowAddress
 
-// Matches qs-helper window-list entries ("0x…") to Hyprland IPC toplevels for the
+// Matches alt-tab entries (lastIpcObject addresses, "0x…") to Hyprland IPC toplevels for the
 // alt-tab previews. Run: bash scripts/tests/qml.test.sh
 TestCase {
     name: "WindowAddress"

@@ -1,7 +1,7 @@
 .pragma library
 
-// qs-helper window-list reports Hyprland addresses as "0x…"; Quickshell's Hyprland IPC
-// toplevels may report them without the prefix. Tested by scripts/tests/tst_window_address.qml.
+// Hyprland's IPC JSON (HyprlandToplevel.lastIpcObject) reports addresses as "0x…";
+// HyprlandToplevel.address may report them without the prefix. Tested by scripts/tests/tst_window_address.qml.
 function normalize(address) {
     return String(address ?? "").trim().toLowerCase().replace(/^0x/, "")
 }
