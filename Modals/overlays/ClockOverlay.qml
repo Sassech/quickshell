@@ -51,36 +51,13 @@ OverlayWindow {
         prefsFile.setText(JSON.stringify({ use24h: is24h }))
     }
 
-    // — Timezone + NTP (timedatectl) —
-    property string timezone: ""
-    property bool ntpSynced: true
-
-    Process {
-        id: timeProc
-        running: false
-        stdout: SplitParser {
-            splitMarker: "\n"
-            // qmllint disable signal-handler-parameters
-            onRead: line => {
-                const t = line.trim()
-                if (t.startsWith("Timezone=")) {
-                    root.timezone = t.substring("Timezone=".length) || "Unknown"
-                } else if (t.startsWith("NTPSynchronized=")) {
-                    root.ntpSynced = t.endsWith("yes")
-                }
-            }
-            // qmllint enable signal-handler-parameters
-        }
-        // qmllint disable signal-handler-parameters
-        onExited: {
-            if (root.timezone === "") root.timezone = "Unknown"
-        }
-        // qmllint enable signal-handler-parameters
-    }
+    // — Timezone + NTP — shared seed (Components/SessionInfo.qml); refreshed on open,
+    // like the per-open `timedatectl show` this overlay used to run itself.
+    readonly property string timezone: SessionInfo.timezone
+    readonly property bool ntpSynced: SessionInfo.ntpSynced
 
     function loadTimeAndNtp() {
-        timeProc.command = ["timedatectl", "show", "-p", "Timezone", "-p", "NTPSynchronized"]
-        timeProc.running = true
+        SessionInfo.refreshTime()
     }
 
     // — Helpers fecha —

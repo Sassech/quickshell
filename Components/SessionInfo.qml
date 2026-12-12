@@ -24,6 +24,11 @@ QtObject {
         if (!devicesProc.running) devicesProc.running = true
     }
 
+    // Re-run the single time query (the clock overlay refreshes it on open).
+    function refreshTime() {
+        if (!timeProc.running) timeProc.running = true
+    }
+
     property var _devicesProc: Process {
         id: devicesProc
         command: ["hyprctl", "devices", "-j"]
