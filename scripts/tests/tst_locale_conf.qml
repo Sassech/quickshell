@@ -18,6 +18,10 @@ TestCase {
         compare(LocaleConf.parseLang('LANGUAGE="es_MX:es"\nLANG=es_MX.UTF-8\n'), "es_MX.UTF-8")
     }
 
+    function test_last_lang_wins() {
+        compare(LocaleConf.parseLang('LANG=a\nLANG="b"\n'), "b")
+    }
+
     function test_missing_lang_is_empty() {
         compare(LocaleConf.parseLang('LC_TIME="en_GB.UTF-8"\n'), "")
         compare(LocaleConf.parseLang("LANG=\n"), "")

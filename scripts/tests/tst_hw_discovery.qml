@@ -170,6 +170,14 @@ TestCase {
         compare(Hw.parseGpuSysfs(undefined, undefined, undefined, undefined).name, "GPU")
     }
 
+    // A missing file must not shift the others (the old `cat; echo` text did).
+    function test_gpu_sysfs_missing_used_vram_keeps_fields() {
+        const g = Hw.parseGpuSysfs("0x1002\n", " 37 \n", "", "8589934592\n")
+        compare(g.percent, 37)
+        compare(g.vramUsedMb, 0)
+        compare(g.vramTotalMb, 8192)
+    }
+
     // Discovery bundle (scripts/hw-discovery.sh): "@@<name>" lines delimit sections.
     function test_split_sections_keeps_each_body() {
         const s = Hw.splitSections("@@hwmon\ncoretemp:/h0/\nacpitz:/h1/\n@@rootdev\nnvme0n1\n@@ppd\n")

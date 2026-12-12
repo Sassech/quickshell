@@ -72,4 +72,20 @@ TestCase {
         compare(got[0].appName, "Weird.Tool")
         compare(got[0].iconSource, "")
     }
+
+    function test_entries_ties_filters_case_and_empty_class() {
+        const clients = [
+            { address: "0xa1", class: "kitty",         focusHistoryID: 2,  mapped: true },
+            { address: "0xa2", class: "kitty",         focusHistoryID: -1, mapped: false },
+            { address: "",     class: "kitty",         focusHistoryID: 0,  mapped: true },
+            { address: "0xa3", class: "Brave-browser", focusHistoryID: 3,  mapped: true },
+            { address: "0xb1", class: "",              focusHistoryID: 1,  mapped: true },
+            { address: "0xb2", class: "x",             focusHistoryID: 1,  mapped: true }
+        ]
+        const got = WindowList.entries(clients,
+            [{ id: "brave-browser", name: "Brave Web Browser", icon: "brave-browser", startupClass: "" }], () => "")
+        compare(got.map(w => w.address), ["0xb1", "0xb2", "0xa1", "0xa3"])
+        compare(got[3].appName, "Brave Web Browser")
+        compare(got[0].appName, "")
+    }
 }
