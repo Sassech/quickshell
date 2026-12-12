@@ -7,14 +7,15 @@ import "../../Components"
 CcScriptToggleController {
     id: root
     script: "nightlight.sh"
+    stateFile: Paths.config + "/nightlight"
 
     readonly property int minTemperature: 2500
     readonly property int maxTemperature: 6000
     property int temperature: 4000
 
     function refresh() {
-        if (!_statusProc.running && !_toggleProc.running) _statusProc.running = true
-        if (!_tempGetProc.running) _tempGetProc.running = true
+        root.reloadFromDisk()
+        if (_tempFile.loaded) _tempFile.reload()
     }
 
     // Slider drags call this on every move; the write waits until the value settles.
@@ -33,15 +34,19 @@ CcScriptToggleController {
         }
     }
 
-    property var _tempGetProc: Process {
-        running: false
-        command: ["bash", Paths.scripts + "/nightlight.sh", "temperature"]
-        stdout: SplitParser {
-            onRead: line => {
-                const k = parseInt(line.trim())
-                if (!isNaN(k) && !root._tempDebounce.running) root.temperature = k
-            }
-        }
+    // Temperature is read from the file nightlight.sh writes (default 4000 K).
+    property var _tempFile: FileView {
+        id: _tempFile
+        path: Paths.config + "/nightlight-temperature"
+        watchChanges: true
+        onLoaded: root._readTemperature()
+        // text() is stale until the reload completes; read in onLoaded.
+        onFileChanged: reload()
+    }
+
+    function _readTemperature() {
+        const k = parseInt(_tempFile.text().trim())
+        if (!isNaN(k) && !root._tempDebounce.running) root.temperature = k
     }
 
     property var _tempSetProc: Process {
