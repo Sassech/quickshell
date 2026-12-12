@@ -3,7 +3,7 @@ import QtTest
 import "../../Components/hw-discovery.js" as Hw
 
 // Hardware discovery selection logic. Fixtures are real sysfs readings from the
-// Dell G15 5511 and the ASUS laptop (see PORTABILITY.md §0).
+// Dell G15 5511 and the ASUS laptop.
 // Run: bash scripts/tests/qml.test.sh
 TestCase {
     name: "HwDiscovery"

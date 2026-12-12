@@ -1,7 +1,7 @@
 .pragma library
 
 // Hardware discovery selection logic: picks devices by attribute, never by a fixed
-// name or index (PORTABILITY.md §1). Tested by scripts/tests/tst_hw_discovery.qml.
+// name or index, so it works across machines. Tested by scripts/tests/tst_hw_discovery.qml.
 
 // "/proc/cpuinfo" model name line (or bare value) → short display name.
 function cleanCpuModel(line) {

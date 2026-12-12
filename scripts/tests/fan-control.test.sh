@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/fan-control.sh over a fake sysfs (never touches the real hardware).
-# Layout mirrors the Dell G15 5511 (see PORTABILITY.md §0), with the platform profile
+# Layout mirrors the Dell G15 5511, with the platform profile
 # handlers registered in the opposite order so nothing passes by index luck.
 # Run: bash scripts/tests/fan-control.test.sh
 set -uo pipefail
