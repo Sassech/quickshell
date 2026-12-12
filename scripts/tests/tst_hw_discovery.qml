@@ -151,6 +151,25 @@ TestCase {
         compare(Hw.cleanCpuModel(undefined), "")
     }
 
+    // GPU sysfs poll: raw file contents keep their trailing newline (sysfs always adds one).
+    function test_gpu_sysfs_amd_values() {
+        const g = Hw.parseGpuSysfs("0x1002\n", "37\n", "1073741824\n", "8589934592\n")
+        compare(g.name, "AMD")
+        compare(g.percent, 37)
+        compare(g.vramUsedMb, 1024)
+        compare(g.vramTotalMb, 8192)
+    }
+
+    function test_gpu_sysfs_missing_files() {
+        const g = Hw.parseGpuSysfs("0x8086\n", "", "", "")
+        compare(g.name, "Intel")
+        compare(g.percent, -1)
+        compare(g.vramUsedMb, 0)
+        compare(g.vramTotalMb, 0)
+        compare(Hw.parseGpuSysfs("0x10de\n", "", "", "").name, "NVIDIA")
+        compare(Hw.parseGpuSysfs(undefined, undefined, undefined, undefined).name, "GPU")
+    }
+
     // Discovery bundle (scripts/hw-discovery.sh): "@@<name>" lines delimit sections.
     function test_split_sections_keeps_each_body() {
         const s = Hw.splitSections("@@hwmon\ncoretemp:/h0/\nacpitz:/h1/\n@@rootdev\nnvme0n1\n@@ppd\n")

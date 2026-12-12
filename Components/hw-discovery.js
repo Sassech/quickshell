@@ -76,6 +76,28 @@ function pickGpu(text) {
     return best ? { path: best.path, backend: best.backend } : { path: "", backend: "" }
 }
 
+// GPU sysfs poll: raw contents of device/{vendor,gpu_busy_percent,mem_info_vram_used,
+// mem_info_vram_total} of the chosen card; a missing file is "". VRAM is in bytes.
+function parseGpuSysfs(vendor, busy, vramUsed, vramTotal) {
+    const v = String(vendor ?? "").trim()
+    let name = "GPU"
+    if      (v.indexOf("10de") !== -1) name = "NVIDIA"
+    else if (v.indexOf("8086") !== -1) name = "Intel"
+    else if (v.indexOf("1002") !== -1) name = "AMD"
+
+    const digits = String(busy ?? "").replace(/[^0-9]/g, "")
+    const mb = raw => {
+        const n = parseInt(String(raw ?? "").trim())
+        return isNaN(n) ? 0 : Math.round(n / 1048576)
+    }
+    return {
+        name: name,
+        percent: digits ? parseInt(digits) : -1,
+        vramUsedMb: mb(vramUsed),
+        vramTotalMb: mb(vramTotal)
+    }
+}
+
 // Discovery bundle (scripts/hw-discovery.sh): each section starts with a "@@<name>" line and
 // its body runs until the next header. Returns { name: body } with bodies joined by "\n";
 // text before the first header is ignored and missing sections stay undefined.

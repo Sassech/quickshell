@@ -978,38 +978,25 @@ QtObject {
             data.gpuAvailable = false
             return
         }
-        if (!gpuSysfsProc.running) gpuSysfsProc.running = true
+        gpuVendorFile.reload()
+        gpuBusyFile.reload()
+        gpuVramUsedFile.reload()
+        gpuVramTotalFile.reload()
+        data.parseGpuSysfs()
     }
 
-    function parseGpuSysfs(text) {
-        const lines = text.split('\n')
-        const vendor        = (lines[0] || "").trim()
-        const busy          = (lines[1] || "").trim()
-        const vramUsedRaw   = (lines[2] || "").trim()
-        const vramTotalRaw  = (lines[3] || "").trim()
-
-        let name = "GPU"
-        if      (vendor.indexOf("10de") !== -1) name = "NVIDIA"
-        else if (vendor.indexOf("8086") !== -1) name = "Intel"
-        else if (vendor.indexOf("1002") !== -1) name = "AMD"
-
-        let pct = -1
-        if (busy) {
-            const digits = busy.replace(/[^0-9]/g, "")
-            if (digits) pct = parseInt(digits)
-        }
-
-        const vramUsed  = vramUsedRaw  ? Math.round(parseInt(vramUsedRaw)  / 1048576) : 0
-        const vramTotal = vramTotalRaw ? Math.round(parseInt(vramTotalRaw) / 1048576) : 0
-
-        data.gpuPercent     = pct
+    // Reads the four sysfs files synchronously (blockAllReads) and applies them.
+    function parseGpuSysfs() {
+        const g = Hw.parseGpuSysfs(gpuVendorFile.text(), gpuBusyFile.text(),
+                                   gpuVramUsedFile.text(), gpuVramTotalFile.text())
+        data.gpuPercent     = g.percent
         data.gpuTemp        = 0
-        data.gpuName        = name
-        data.gpuVramUsedMb  = vramUsed
-        data.gpuVramTotalMb = vramTotal
+        data.gpuName        = g.name
+        data.gpuVramUsedMb  = g.vramUsedMb
+        data.gpuVramTotalMb = g.vramTotalMb
         if (!data._gpuPowerPath) data.gpuPowerW = -1   // sysfs no expone watts
         data.gpuFreqMhz     = -1   // sysfs no expone freq
-        data.gpuAvailable   = pct >= 0
+        data.gpuAvailable   = g.percent >= 0
     }
 
     property Process _nvidiaSmiProc: Process {
@@ -1043,21 +1030,31 @@ QtObject {
         onTriggered: data.fetchGpuSysfs()
     }
 
-    // Also the fallback when nvidia-smi exits with an error.
-    property Process _gpuSysfsProc: Process {
-        id: gpuSysfsProc
-        command: {
-            const c = data._gpuCardPath
-            if (!c) return []
-            return ["sh", "-c",
-                "cat " + c + "device/vendor 2>/dev/null; echo; " +
-                "cat " + c + "device/gpu_busy_percent 2>/dev/null; echo; " +
-                "cat " + c + "device/mem_info_vram_used 2>/dev/null; echo; " +
-                "cat " + c + "device/mem_info_vram_total 2>/dev/null; echo"]
-        }
-        stdout: StdioCollector {
-            onStreamFinished: data.parseGpuSysfs(text)
-        }
+    // sysfs files of the chosen card (also the fallback when nvidia-smi exits with an error).
+    // blockAllReads: tiny sysfs reads, so text() right after reload() is already current.
+    property FileView _gpuVendorFile: FileView {
+        id: gpuVendorFile
+        path: data._gpuCardPath ? data._gpuCardPath + "device/vendor" : ""
+        blockAllReads: true
+        printErrors: false
+    }
+    property FileView _gpuBusyFile: FileView {
+        id: gpuBusyFile
+        path: data._gpuCardPath ? data._gpuCardPath + "device/gpu_busy_percent" : ""
+        blockAllReads: true
+        printErrors: false
+    }
+    property FileView _gpuVramUsedFile: FileView {
+        id: gpuVramUsedFile
+        path: data._gpuCardPath ? data._gpuCardPath + "device/mem_info_vram_used" : ""
+        blockAllReads: true
+        printErrors: false
+    }
+    property FileView _gpuVramTotalFile: FileView {
+        id: gpuVramTotalFile
+        path: data._gpuCardPath ? data._gpuCardPath + "device/mem_info_vram_total" : ""
+        blockAllReads: true
+        printErrors: false
     }
 
     // GPU power sensor (hwmon, µW → W). When present it is authoritative over nvidia-smi.
