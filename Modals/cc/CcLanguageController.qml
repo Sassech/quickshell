@@ -48,31 +48,22 @@ QtObject {
         onTriggered: root._langSearch = root._langSearchPending
     }
 
-    // Semilla del layout ACTIVO desde Hyprland (devices -j, teclado main).
-    // getoption input:kb_layout devuelve la LISTA configurada ("us,latam"), no el activo —
-    // con un solo layout coinciden y el bug queda enmascarado. Lazy: no corre al nacer —
-    // ControlCenter.warmUp() lo dispara en la primera apertura del CC; rawEvent cubre
-    // los cambios posteriores. Mismo origen que Widgets/LanguageWidget.qml.
-    property var _langCurrentProc: Process {
-        id: langCurrentProc
-        running: false
-        command: ["hyprctl", "devices", "-j"]
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => {
-                try {
-                    const obj = JSON.parse(data)
-                    const keyboards = obj.keyboards ?? []
-                    const main = keyboards.find(k => k.main) ?? keyboards[0]
-                    if (main && main.layout) root._langLayout = String(main.layout).trim()
-                } catch (e) {}
-            }
-        }
+    // Semilla del layout configurado desde el singleton compartido
+    // (Components/SessionInfo.qml: un solo `hyprctl devices -j` por sesión).
+    // getoption input:kb_layout devuelve la LISTA configurada ("us,latam"), no el
+    // activo — con un solo layout coinciden y el bug queda enmascarado. rawEvent
+    // cubre los cambios posteriores, igual que Widgets/LanguageWidget.qml.
+    function warmUp() {
+        if (root._langLayout === "—" && SessionInfo.configuredLayout !== "")
+            root._langLayout = SessionInfo.configuredLayout
     }
 
-    // Warm-up perezoso: siembra el layout inicial al abrir el CC
-    function warmUp() {
-        if (!langCurrentProc.running) langCurrentProc.running = true
+    // La semilla puede llegar después de crear el CC (el singleton corre async).
+    property var _sessionSeedConn: Connections {
+        target: SessionInfo
+        function onConfiguredLayoutChanged() {
+            if (root._langLayout === "—") root._langLayout = SessionInfo.configuredLayout
+        }
     }
 
     // Cambios en runtime vía rawEvent. Formato documentado: "<device>,<layout>".
@@ -136,8 +127,6 @@ QtObject {
                 const next = root._langPendingLayout
                 root._langPendingLayout = ""
                 root._applyLayout(next)
-            } else if (!langCurrentProc.running) {
-                langCurrentProc.running = true
             }
         }
         // qmllint enable signal-handler-parameters
@@ -191,8 +180,7 @@ QtObject {
         langLayoutProc.running     = true
         langLocaleProc.running     = true
         langLocaleListProc.running = true
-        // langCurrentProc: one-shot se siembra via warmUp() al abrir el CC;
-        // rawEvent cubre los cambios futuros.
+        // Layout: la semilla viene de SessionInfo; rawEvent cubre los cambios.
     }
 
     function _applyLayout(code) {

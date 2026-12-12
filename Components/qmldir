@@ -1,6 +1,7 @@
 singleton Formatters 1.0 Formatters.qml
 singleton Theme 1.0 Theme.qml
 singleton SysData 1.0 SysData.qml
+singleton SessionInfo 1.0 SessionInfo.qml
 singleton Paths 1.0 Paths.qml
 singleton OverlaysManager 1.0 OverlaysManager.qml
 singleton IconHelpers 1.0 IconHelpers.qml

@@ -11,7 +11,11 @@ Rectangle {
     radius: Theme.radiusSmall
     color: "transparent"
 
-    property string layout:  "—"
+    // Seed: one `hyprctl devices -j` per session (Components/SessionInfo.qml).
+    // The rawEvent handler below takes over after the first layout switch.
+    property string layout: SessionInfo.activeLayout !== ""
+                            ? SessionInfo.activeLayout.substring(0, 3).toUpperCase()
+                            : "—"
     property string locale:  "—"
 
     Behavior on color { ColorAnimation { duration: 100 } }
@@ -31,27 +35,6 @@ Rectangle {
                 }
             }
         }
-    }
-
-    // Fetch inicial del layout al arrancar
-    // Solo se ejecuta una vez — el socket mantiene el estado actualizado de ahí en más.
-    Process {
-        id: initLayoutProc
-        command: ["hyprctl", "devices", "-j"]
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: data => {
-                try {
-                    const obj = JSON.parse(data)
-                    const keyboards = obj.keyboards ?? []
-                    const main = keyboards.find(k => k.main) ?? keyboards[0]
-                    if (main && main.active_keymap) {
-                        root.layout = main.active_keymap.substring(0, 3).toUpperCase()
-                    }
-                } catch(e) {}
-            }
-        }
-        Component.onCompleted: running = true
     }
 
     // Lee /etc/locale.conf directamente — sin procesos externos ni polling

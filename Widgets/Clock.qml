@@ -13,8 +13,9 @@ Rectangle {
     signal clicked()
 
     property bool use24h: true
-    property string timezone: ""
-    property bool ntpSynced: true
+    // Shared session seed (Components/SessionInfo.qml): one timedatectl for all bars.
+    property string timezone:  SessionInfo.timezone
+    property bool ntpSynced:   SessionInfo.ntpSynced
 
     // Reloj nativo (SystemClock — reactivo, sin Timer ni setters)
     // precision Seconds → dateChanged cada segundo.
@@ -57,7 +58,6 @@ Rectangle {
 
     Component.onCompleted: {
         prefsFile.reload()
-        loadTimeAndNtp()
     }
 
     // Fix 1: FileView reemplaza loadPrefsProc
@@ -79,34 +79,6 @@ Rectangle {
 
     function savePrefs() {
         prefsFile.setText(JSON.stringify({use24h: root.use24h}))
-    }
-
-    // Timezone + NTP (timedatectl — sin alternativa nativa en v0.3.0) Un solo proceso: `timedatectl show`
-    // admite varias propiedades por llamada, eliminando el segundo Process + el pipe a grep del NTP check.
-    Process {
-        id: timeProc
-        running: false
-        stdout: SplitParser {
-            splitMarker: "\n"
-            onRead: line => {
-                const t = line.trim()
-                if (t.startsWith("Timezone=")) {
-                    root.timezone = t.substring("Timezone=".length) || "Unknown"
-                } else if (t.startsWith("NTPSynchronized=")) {
-                    root.ntpSynced = t.endsWith("yes")
-                }
-            }
-        }
-        // qmllint disable signal-handler-parameters
-        onExited: {
-            if (root.timezone === "") root.timezone = "Unknown"
-        }
-        // qmllint enable signal-handler-parameters
-    }
-
-    function loadTimeAndNtp() {
-        timeProc.command = ["timedatectl", "show", "-p", "Timezone", "-p", "NTPSynchronized"]
-        timeProc.running = true
     }
 
     // Helpers tooltip (reciben sysClock.date — el tipo QML `date` es Date-compatible en JS, por eso new
