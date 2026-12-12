@@ -23,12 +23,17 @@ QtObject {
 
     property var    _nmEthDev: null
 
+    // Prefer the wired device with an active connection (the previous shell
+    // pipeline matched ":ethernet:connected"); fall back to the first one.
     function _findWiredDev() {
         var devs = Networking.devices.values
+        var first = null
         for (var i = 0; i < devs.length; i++) {
-            if (devs[i].type === DeviceType.Wired) return devs[i]
+            if (devs[i].type !== DeviceType.Wired) continue
+            if (devs[i].connected) return devs[i]
+            if (first === null) first = devs[i]
         }
-        return null
+        return first
     }
 
     Component.onCompleted: {
@@ -156,6 +161,7 @@ QtObject {
         root._wifiTargetNet = net
         root._wifiStatusMsg = ""
         net.connect()
+        wConnectGuard.restart()
     }
 
     function wifiConnectNew(ssid, password) {
