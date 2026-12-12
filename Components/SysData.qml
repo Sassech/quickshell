@@ -277,6 +277,31 @@ QtObject {
         if (!isNaN(maxUj) && maxUj > 0) data._psysMaxUj = maxUj
     }
 
+    // Bundle de descubrimiento (scripts/hw-discovery.sh): un solo proceso emite todas las
+    // secciones, cada una delimitada por una línea "@@<name>". Se despachan a los parsers
+    // existentes en orden de dependencia (hwmon -> coretemp, rootdev -> disk, gpu -> gpupower,
+    // rapl -> raplvalues, psys -> psysvalues).
+    function parseDiscoveryBundle(text) {
+        const sections = Hw.splitSections(text)
+
+        if (sections.hwmon !== undefined) data.parseHwmonDiscovery(sections.hwmon)
+        if (sections.coretemp !== undefined) data.parseCoreTempDiscovery(sections.coretemp)
+        if (sections.rootdev !== undefined) data._rootDevice = (sections.rootdev ?? "").trim()
+        if (sections.disk !== undefined) data.parseDiskDiscovery(sections.disk)
+        if (sections.cpuinfo !== undefined) data.parseCpuInfo(sections.cpuinfo)
+        if (sections.battery !== undefined) data.parseBatteryDiscovery(sections.battery)
+        if (sections.fan !== undefined) data.parseFanDiscovery(sections.fan)
+        if (sections.gpu !== undefined) data.parseGpuDiscovery(sections.gpu)
+        if (sections.gpupower !== undefined) data._gpuPowerPath = (sections.gpupower ?? "").trim()
+        if (sections.ppd !== undefined) data.powerProfilesAvailable = (sections.ppd ?? "").trim() === "1"
+        if (sections.rapl !== undefined) data._raplEnergyPath = (sections.rapl ?? "").trim()
+        if (sections.raplvalues !== undefined) data.parseRaplDiscovery(sections.raplvalues)
+        if (sections.psys !== undefined) data._psysEnergyPath = (sections.psys ?? "").trim()
+        if (sections.psysvalues !== undefined) data.parsePsysDiscovery(sections.psysvalues)
+        if (sections.cpufreq !== undefined)
+            data._cpuFreqPaths = sections.cpufreq.split('\n').map(l => l.trim()).filter(l => l.length > 0)
+    }
+
     // Helpers delta CPU
     function parseCpuStatLine(parts) {
         // parts: array of strings from splitting a /proc/stat cpu line
@@ -380,13 +405,12 @@ QtObject {
         onLoaded: data.diskTemp = Math.round((parseInt(text().trim()) || 0) / 1000)
     }
 
-    // Arranque: one-shots de paths estáticos + discovery de freq (sin gate global;
-    // cada poller arranca por dato propio).
+    // Arranque: one-shots de paths estáticos (los paths de freq llegan en el bundle
+    // de descubrimiento de shell.qml → parseDiscoveryBundle).
     Component.onCompleted: {
         cpuMaxFreqFile.reload()
         cpuGovFile.reload()
         cpuEppFile.reload()
-        if (!cpuFreqDiscoveryProc.running) cpuFreqDiscoveryProc.running = true
     }
 
     // Disk I/O: FileView /proc/diskstats monotonic, delta/2s → MB/s; mantiene last values (v0.3.0 skip si sin cambios).
@@ -696,20 +720,8 @@ QtObject {
         onLoaded: data.cpuTemp = Math.round((parseInt(text().trim()) || 0) / 1000)
     }
 
-    // Avg scaling_cur_freq (REQ-02): Process one-shot descubre paths → Instantiator FileView por core.
-    property Process _cpuFreqDiscoveryProc: Process {
-        id: cpuFreqDiscoveryProc
-        command: ["sh", "-c",
-            "for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq; do [ -f \"$f\" ] && echo \"$f\"; done"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const lines = text.trim().split('\n').filter(l => l.length > 0)
-                data._cpuFreqPaths = lines
-            }
-        }
-    }
-
-    // Discovery de freq paths corre a arranque (ver Component.onCompleted).
+    // Avg scaling_cur_freq (REQ-02): los paths llegan en el bundle de descubrimiento
+    // (parseDiscoveryBundle) → Instantiator FileView por core.
 
     // Acumulador freq: reset por ciclo antes de reload.
     property var _cpuFreqRawValues: []

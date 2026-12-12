@@ -150,4 +150,27 @@ TestCase {
         compare(Hw.cleanCpuModel(""), "")
         compare(Hw.cleanCpuModel(undefined), "")
     }
+
+    // Discovery bundle (scripts/hw-discovery.sh): "@@<name>" lines delimit sections.
+    function test_split_sections_keeps_each_body() {
+        const s = Hw.splitSections("@@hwmon\ncoretemp:/h0/\nacpitz:/h1/\n@@rootdev\nnvme0n1\n@@ppd\n")
+        compare(s.hwmon, "coretemp:/h0/\nacpitz:/h1/")
+        compare(s.rootdev, "nvme0n1")
+        compare(s.ppd, "")
+    }
+
+    function test_split_sections_absent_and_empty_input() {
+        const s = Hw.splitSections("@@rapl\n@@raplvalues\n")
+        compare(s.rapl, "")
+        compare(s.raplvalues, "")
+        compare(s.gpu, undefined)
+        compare(Object.keys(Hw.splitSections("")).length, 0)
+        compare(Object.keys(Hw.splitSections(undefined)).length, 0)
+    }
+
+    function test_split_sections_ignores_text_before_first_header() {
+        const s = Hw.splitSections("noise\n@@cpufreq\n/c0\n/c1\n")
+        compare(Object.keys(s).length, 1)
+        compare(s.cpufreq, "/c0\n/c1")
+    }
 }

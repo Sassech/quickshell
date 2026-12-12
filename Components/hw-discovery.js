@@ -76,6 +76,27 @@ function pickGpu(text) {
     return best ? { path: best.path, backend: best.backend } : { path: "", backend: "" }
 }
 
+// Discovery bundle (scripts/hw-discovery.sh): each section starts with a "@@<name>" line and
+// its body runs until the next header. Returns { name: body } with bodies joined by "\n";
+// text before the first header is ignored and missing sections stay undefined.
+function splitSections(text) {
+    const sections = {}
+    let current = null
+    let buffer = []
+    for (const line of String(text ?? "").replace(/\n$/, "").split("\n")) {
+        const m = /^@@([a-z]+)$/.exec(line)
+        if (m) {
+            if (current !== null) sections[current] = buffer.join("\n")
+            current = m[1]
+            buffer = []
+        } else if (current !== null) {
+            buffer.push(line)
+        }
+    }
+    if (current !== null) sections[current] = buffer.join("\n")
+    return sections
+}
+
 // Disk discovery: line "<block dev>|<model>|<firmware>|<temp1_input path>" for the device holding /.
 // NVMe reads device/firmware_rev and its hwmon; SATA reads device/rev and drivetemp (when loaded).
 function parseDisk(text) {
