@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell.Io
 import Quickshell.Hyprland
 import "../../Components"
+import "../../Components/locale-conf.js" as LocaleConf
 
 QtObject {
     id: root
@@ -82,14 +83,15 @@ QtObject {
         }
     }
 
-    // Proceso: locale del sistema
-    property var _langLocaleProc: Process {
-        id: langLocaleProc
-        command: ["sh", "-c",
-            "localectl status 2>/dev/null | awk -F'LANG=' '/System Locale/{print $2}' | awk '{print $1}'"]
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: d => { var v = d.trim(); if (v) root._langLocale = v }
+    // Locale del sistema: LANG de /etc/locale.conf (lo escribe systemd-localed, el mismo
+    // dato que `localectl status`). Archivo ausente o sin LANG → se conserva el valor previo.
+    property var _langLocaleFile: FileView {
+        id: langLocaleFile
+        path: "/etc/locale.conf"
+        printErrors: false
+        onLoaded: {
+            const v = LocaleConf.parseLang(text())
+            if (v) root._langLocale = v
         }
     }
 
@@ -164,7 +166,7 @@ QtObject {
                     langSetLocaleErr.text.trim() || ("localectl error " + exitCode)]
                 langLocaleErrNotify.running = true
             }
-            langLocaleProc.running = true
+            langLocaleFile.reload()
         }
         // qmllint enable signal-handler-parameters
     }
@@ -180,7 +182,7 @@ QtObject {
         _langSearchDebounce.stop()
         root._langTab           = "keyboard"
         langLayoutProc.running     = true
-        langLocaleProc.running     = true
+        langLocaleFile.reload()
         langLocaleListProc.running = true
         // Layout: la semilla viene de SessionInfo; rawEvent cubre los cambios.
     }
